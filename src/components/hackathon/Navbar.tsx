@@ -94,22 +94,6 @@ export function Navbar() {
             </li>
             <li>
               <Link
-                to="/judge"
-                className="font-mono text-xs uppercase tracking-wider text-violet hover:text-violet/80 transition-colors whitespace-nowrap py-1"
-              >
-                Judge Portal
-              </Link>
-            </li>
-            <li>
-              <Link
-                to="/admin"
-                className="font-mono text-xs uppercase tracking-wider text-red-400 hover:text-red-300 transition-colors whitespace-nowrap py-1"
-              >
-                Admin
-              </Link>
-            </li>
-            <li>
-              <Link
                 to="/results"
                 className="font-mono text-xs uppercase tracking-wider text-amber-300 hover:text-amber-200 transition-colors whitespace-nowrap py-1"
               >
@@ -119,16 +103,16 @@ export function Navbar() {
           </ul>
         </div>
 
-        {/* Right Side: Register button & Mobile Toggle */}
+        {/* Right Side: Register button & Tablet Toggle */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Desktop & Tablet Register Button (Hidden on small phones to prevent cramped bar) */}
-          <div className="hidden sm:block">
+          {/* Register Button */}
+          <div>
             <RegisterButton size="sm" />
           </div>
 
-          {/* Mobile / Tablet Hamburger Button */}
+          {/* Tablet Hamburger Button (hidden on mobile < sm) */}
           <button
-            className="grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-lg border border-border bg-glass xl:hidden text-foreground hover:text-cyan transition-colors"
+            className="hidden sm:grid sm:h-9 sm:w-9 place-items-center rounded-lg border border-border bg-glass xl:hidden text-foreground hover:text-cyan transition-colors"
             onClick={() => setOpen((o) => !o)}
             aria-label={open ? "Close menu" : "Open menu"}
             aria-expanded={open}
@@ -138,10 +122,10 @@ export function Navbar() {
         </div>
       </nav>
 
-      {/* Mobile Drawer */}
+      {/* Tablet Drawer (hidden on mobile < sm) */}
       <div
         className={cn(
-          "mx-3 mt-2 overflow-y-auto max-h-[85vh] rounded-2xl transition-all duration-300 xl:hidden",
+          "hidden sm:block mx-3 mt-2 overflow-y-auto max-h-[85vh] rounded-2xl transition-all duration-300 xl:hidden",
           open ? "glass opacity-100 p-4 shadow-2xl border border-border" : "max-h-0 opacity-0 pointer-events-none p-0 overflow-hidden",
         )}
       >
@@ -178,24 +162,6 @@ export function Navbar() {
                 className="block rounded-lg px-3 py-2 text-cyan font-bold hover:bg-muted"
               >
                 Student Portal
-              </Link>
-            </li>
-            <li>
-              <Link
-                to="/judge"
-                onClick={() => setOpen(false)}
-                className="block rounded-lg px-3 py-2 text-violet hover:bg-muted"
-              >
-                Judge Portal & Attendance
-              </Link>
-            </li>
-            <li>
-              <Link
-                to="/admin"
-                onClick={() => setOpen(false)}
-                className="block rounded-lg px-3 py-2 text-red-400 hover:bg-muted"
-              >
-                Command Center (Admin)
               </Link>
             </li>
             <li>

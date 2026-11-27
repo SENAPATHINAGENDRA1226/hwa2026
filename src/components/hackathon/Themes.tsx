@@ -112,9 +112,8 @@ function ThemeCard({ theme, index }: { theme: (typeof THEMES)[number]; index: nu
 
         {/* collapsible problem list */}
         <div
-          className={`relative overflow-hidden transition-all duration-500 ease-in-out ${
-            expanded ? "mt-3 max-h-[900px] opacity-100" : "max-h-0 opacity-0"
-          }`}
+          className={`relative overflow-hidden transition-all duration-500 ease-in-out ${expanded ? "mt-3 max-h-225 opacity-100" : "max-h-0 opacity-0"
+            }`}
         >
           <ul className="space-y-3">
             {theme.problems.map((ps) => (
