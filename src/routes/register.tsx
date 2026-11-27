@@ -86,8 +86,14 @@ function RegisterPage() {
       return;
     }
 
-    // Filter out blank members beyond 1
-    const validMembers = members.filter((m) => m.name.trim() && m.email.trim());
+    // Keep all members with a non-empty name (email is optional for members 2-4)
+    const validMembers = members
+      .filter((m) => m.name.trim().length > 0)
+      .map((m) => ({
+        ...m,
+        name: m.name.trim(),
+        email: m.email.trim(),
+      }));
 
     const newTeam = db.registerTeam({
       teamName: teamName.trim(),

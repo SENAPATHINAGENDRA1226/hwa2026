@@ -484,6 +484,21 @@ class HwaDatabase {
     return this.getCertificateRecords().filter((c) => c.teamId === teamId);
   }
 
+  private hasMemberCertificate(
+    certs: CertificateRecord[],
+    teamId: string,
+    member: { name: string; email: string },
+  ): boolean {
+    const targetName = member.name.trim().toLowerCase();
+    const targetEmail = member.email.trim().toLowerCase();
+    return certs.some(
+      (c) =>
+        c.teamId === teamId &&
+        c.recipientName.trim().toLowerCase() === targetName &&
+        (!targetEmail || c.recipientEmail.trim().toLowerCase() === targetEmail),
+    );
+  }
+
   ensureTeamCertificates(teamId: string): CertificateRecord[] {
     const team = this.getTeam(teamId);
     if (!team) return [];
@@ -531,9 +546,8 @@ class HwaDatabase {
     }
 
     for (const member of team.members) {
-      const exists = certs.find(
-        (c) => c.teamId === team.teamId && c.recipientEmail.toLowerCase() === member.email.toLowerCase(),
-      );
+      if (!member.name.trim()) continue;
+      const exists = this.hasMemberCertificate(certs, team.teamId, member);
       if (!exists) {
         updated = true;
         const certId = `HWA-CERT-${category === "round_1_participation" ? "R1" : "R2"}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
@@ -596,10 +610,9 @@ class HwaDatabase {
     let count = 0;
     for (const team of teams) {
       for (const member of team.members) {
+        if (!member.name.trim()) continue;
         // Guard against duplicate
-        const exists = certs.some(
-          (c) => c.teamId === team.teamId && c.recipientEmail.toLowerCase() === member.email.toLowerCase(),
-        );
+        const exists = this.hasMemberCertificate(certs, team.teamId, member);
         if (!exists) {
           count++;
           const certId = `HWA-CERT-R1-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
@@ -646,10 +659,9 @@ class HwaDatabase {
       }
 
       for (const member of team.members) {
+        if (!member.name.trim()) continue;
         // Prevent duplicate assignment
-        const exists = certs.some(
-          (c) => c.teamId === team.teamId && c.recipientEmail.toLowerCase() === member.email.toLowerCase(),
-        );
+        const exists = this.hasMemberCertificate(certs, team.teamId, member);
         if (!exists) {
           count++;
           const certId = `HWA-CERT-R2-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;

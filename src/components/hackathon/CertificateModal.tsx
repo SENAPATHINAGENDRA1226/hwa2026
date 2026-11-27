@@ -71,10 +71,53 @@ export function CertificateModal({
     window.print();
   };
 
+  const DEFAULT_PARTICIPATION_TEMPLATE_URL = "/certificate-participation-template.jpg";
+
+  const isOfficialParticipationTemplate = (cert: CertificateRecord, tmpl: CertificateTemplate | null) =>
+    !tmpl?.imageUrl && cert.category === "round_1_participation";
+
   const generateCanvas = async (cert: CertificateRecord, tmpl: CertificateTemplate | null): Promise<HTMLCanvasElement> => {
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Could not initialize canvas");
+
+    if (isOfficialParticipationTemplate(cert, tmpl)) {
+      const bgImg = new Image();
+      bgImg.crossOrigin = "anonymous";
+      await new Promise<void>((resolve, reject) => {
+        bgImg.onload = () => resolve();
+        bgImg.onerror = () => reject(new Error("Failed to load participation certificate template"));
+        bgImg.src = DEFAULT_PARTICIPATION_TEMPLATE_URL;
+      });
+
+      const width = bgImg.naturalWidth || 1600;
+      const height = bgImg.naturalHeight || 1131;
+      canvas.width = width;
+      canvas.height = height;
+
+      ctx.drawImage(bgImg, 0, 0, width, height);
+
+      // Place student's name centered on the "Mr./Ms. .........." dotted line
+      const maxNameWidth = width * 0.56;
+      let fontSize = Math.round(width * 0.025);
+      ctx.font = `italic bold ${fontSize}px Georgia, "Times New Roman", serif`;
+      while (ctx.measureText(cert.recipientName).width > maxNameWidth && fontSize > 16) {
+        fontSize -= 2;
+        ctx.font = `italic bold ${fontSize}px Georgia, "Times New Roman", serif`;
+      }
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = "#0b1e4a";
+      ctx.fillText(cert.recipientName, width * 0.62, height * 0.558);
+
+      // Subtle verification ID at the very bottom edge
+      ctx.font = `${Math.max(10, Math.round(width * 0.0085))}px monospace`;
+      ctx.fillStyle = "rgba(11, 30, 74, 0.55)";
+      ctx.fillText(`ID: ${cert.certificateId} • Code: ${cert.verificationCode}`, width * 0.5, height * 0.985);
+
+      return canvas;
+    }
 
     const width = 1600;
     const height = 1131; // Standard A4 landscape ratio
@@ -359,7 +402,51 @@ export function CertificateModal({
 
         {/* Certificate Display Area (Scrollable & Responsive) */}
         <div className="flex-1 overflow-y-auto overflow-x-auto p-3 sm:p-6 bg-zinc-950 flex flex-col items-center justify-start min-h-75">
-          {template?.imageUrl ? (
+          {isOfficialParticipationTemplate(certificate, template) ? (
+            /* Official Round 1 Participation Certificate Template */
+            <div
+              ref={certRef}
+              id="printable-certificate"
+              className="relative w-full max-w-212.5 bg-white shadow-2xl overflow-hidden rounded-lg border border-border shrink-0 my-auto select-none"
+            >
+              <img
+                src={DEFAULT_PARTICIPATION_TEMPLATE_URL}
+                alt="Hack With Avanthi 2026 Certificate of Participation"
+                className="w-full h-auto block"
+              />
+              {/* Student Name placed on the Mr./Ms. dotted line */}
+              <div
+                className="absolute flex items-end justify-center text-center pointer-events-none"
+                style={{
+                  left: "33%",
+                  width: "58%",
+                  top: "50.5%",
+                  height: "6.2%",
+                }}
+              >
+                <span
+                  className="font-serif italic font-bold truncate px-2 leading-none"
+                  style={{
+                    color: "#0b1e4a",
+                    fontSize: "clamp(11px, 2.3vw, 22px)",
+                  }}
+                >
+                  {certificate.recipientName}
+                </span>
+              </div>
+              {/* Subtle verification footer */}
+              <div
+                className="absolute left-0 right-0 text-center font-mono pointer-events-none"
+                style={{
+                  bottom: "0.8%",
+                  color: "rgba(11, 30, 74, 0.55)",
+                  fontSize: "clamp(7px, 0.9vw, 10px)",
+                }}
+              >
+                ID: {certificate.certificateId} • Code: {certificate.verificationCode}
+              </div>
+            </div>
+          ) : template?.imageUrl ? (
             /* Custom Uploaded Template View */
             <div
               ref={certRef}
