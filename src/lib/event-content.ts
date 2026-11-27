@@ -314,7 +314,7 @@ export interface TimelineMilestone {
 export const TIMELINE: TimelineMilestone[] = [
   {
     stage: "Stage 01",
-    date: "23 November 2026",
+    date: "29 November 2026",
     title: "Registration Opens",
     detail: "Official portal opens for team registrations across CSM and CSD departments.",
     badge: "Registration",
@@ -322,7 +322,7 @@ export const TIMELINE: TimelineMilestone[] = [
   },
   {
     stage: "Stage 02",
-    date: "15 December 2026",
+    date: "13 December 2026",
     title: "Registration Closes",
     detail: "Final deadline to register teams and lock rosters on the official portal.",
     badge: "Registration",
