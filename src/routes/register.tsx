@@ -32,7 +32,11 @@ function RegisterPage() {
 
   const [teamName, setTeamName] = useState("");
   const [academicYear, setAcademicYear] = useState<AcademicYear>("3rd Year");
-  const [theme, setTheme] = useState(THEMES[0]?.title || "Generative AI");
+  const [theme, setTheme] = useState(THEMES[0]?.title || "EduTech");
+  const [problemStatement, setProblemStatement] = useState(() => {
+    const first = THEMES[0]?.problems[0];
+    return first ? `${first.id} — ${first.title}` : "";
+  });
   const [txId, setTxId] = useState("");
   const [fileName, setFileName] = useState("");
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
@@ -89,6 +93,7 @@ function RegisterPage() {
       teamName: teamName.trim(),
       academicYear,
       theme,
+      problemStatement,
       members: validMembers,
       paymentTransactionId: txId.trim(),
       paymentProofUrl: receiptPreview || "/receipt-placeholder.png",
@@ -133,9 +138,15 @@ function RegisterPage() {
                 <span className="font-mono font-bold text-lg text-cyan">{registeredTeam.teamId}</span>
               </div>
               <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Selected Theme:</span>
+                <span className="text-muted-foreground">Selected Domain:</span>
                 <span className="font-medium text-foreground">{registeredTeam.theme}</span>
               </div>
+              {registeredTeam.problemStatement && (
+                <div className="flex items-start justify-between gap-4 text-sm">
+                  <span className="text-muted-foreground shrink-0">Problem Statement:</span>
+                  <span className="font-medium text-foreground text-right">{registeredTeam.problemStatement}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">Payment Status:</span>
                 <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 font-bold">
@@ -243,10 +254,18 @@ function RegisterPage() {
                 </div>
 
                 <div className="space-y-2 sm:col-span-2">
-                  <Label htmlFor="theme">Selected Hackathon Theme *</Label>
-                  <Select value={theme} onValueChange={setTheme}>
+                  <Label htmlFor="theme">Selected Hackathon Domain *</Label>
+                  <Select
+                    value={theme}
+                    onValueChange={(val) => {
+                      setTheme(val);
+                      const matched = THEMES.find((t) => t.title === val);
+                      const first = matched?.problems[0];
+                      setProblemStatement(first ? `${first.id} — ${first.title}` : "");
+                    }}
+                  >
                     <SelectTrigger id="theme">
-                      <SelectValue placeholder="Select Theme" />
+                      <SelectValue placeholder="Select Domain" />
                     </SelectTrigger>
                     <SelectContent>
                       {THEMES.map((t) => (
@@ -254,6 +273,25 @@ function RegisterPage() {
                           {t.code} — {t.title} ({t.blurb})
                         </SelectItem>
                       ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="problemStatement">Selected Problem Statement *</Label>
+                  <Select value={problemStatement} onValueChange={setProblemStatement}>
+                    <SelectTrigger id="problemStatement">
+                      <SelectValue placeholder="Select Problem Statement" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(THEMES.find((t) => t.title === theme)?.problems ?? []).map((ps) => {
+                        const label = `${ps.id} — ${ps.title}`;
+                        return (
+                          <SelectItem key={ps.id} value={label}>
+                            {label}
+                          </SelectItem>
+                        );
+                      })}
                     </SelectContent>
                   </Select>
                 </div>

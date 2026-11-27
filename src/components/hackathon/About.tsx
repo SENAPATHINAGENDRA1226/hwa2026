@@ -34,7 +34,7 @@ export function About() {
             <p className="font-mono text-xs uppercase tracking-[0.25em] text-cyan">Mission Overview</p>
             <h3 className="mt-4 font-display text-2xl font-bold sm:text-3xl">2 Days. Infinite possibilities.</h3>
             <p className="mt-4 leading-relaxed text-muted-foreground">
-              From generative AI to sustainable tech, pick one of nine themes and ship something that matters.
+              From EduTech and HealthCare to Quantum &amp; Cloud Computing and Sustainability &amp; Social Impact, pick one of nine domains and ship something that matters.
               Whether it’s your first hackathon or your fiftieth, you’ll leave with new skills, new friends and a
               project you’re proud of.
             </p>

@@ -17,6 +17,7 @@ export interface Team {
   teamName: string;
   academicYear: AcademicYear;
   theme: string;
+  problemStatement?: string;
   members: TeamMember[];
   paymentProofUrl?: string;
   paymentTransactionId?: string;
