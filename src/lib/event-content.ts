@@ -368,7 +368,7 @@ export const ELIGIBILITY_DATA = {
     { code: "CSM", name: "Computer Science and Engineering (Artificial Intelligence and Machine Learning)" },
     { code: "CSD", name: "Computer Science and Engineering (Data Science)" },
   ],
-  years: ["2nd Year", "3rd Year"],
+  years: ["1st Year", "2nd Year", "3rd Year"],
   teamSize: "Minimum: 1 participant · Maximum: 4 participants. Individual participation is allowed.",
   fee: "₹250 per team (remains the same regardless of the number of team members).",
   pptSubmission: [
@@ -384,7 +384,7 @@ export const ELIGIBILITY_DATA = {
 
 export const GUIDELINES = [
   "Participants must register within the registration period.",
-  "Only eligible CSM and CSD students from the 2nd and 3rd years can participate.",
+  "Only eligible CSM and CSD students from the 1st, 2nd, and 3rd years can participate.",
   "Team size must be between 1 and 4 members.",
   "Individual participation is permitted.",
   "A registration fee of ₹250 is applicable per team.",
@@ -483,7 +483,7 @@ export const PARTICIPATION_BENEFITS = {
 export const FAQS = [
   {
     q: "Who can participate?",
-    a: "Only 2nd-year and 3rd-year students from the CSM and CSD departments of Avanthi Institute of Engineering and Technology, Vizianagaram.",
+    a: "Only 1st-year, 2nd-year, and 3rd-year students from the CSM and CSD departments of Avanthi Institute of Engineering and Technology, Vizianagaram.",
   },
   {
     q: "Can students from other colleges participate?",

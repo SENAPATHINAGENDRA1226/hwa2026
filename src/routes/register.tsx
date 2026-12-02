@@ -247,12 +247,13 @@ function RegisterPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="academicYear">Academic Year * (2nd & 3rd Year CSM / CSD)</Label>
+                  <Label htmlFor="academicYear">Academic Year * (1st, 2nd & 3rd Year CSM / CSD)</Label>
                   <Select value={academicYear} onValueChange={(val) => setAcademicYear(val as AcademicYear)}>
                     <SelectTrigger id="academicYear">
                       <SelectValue placeholder="Select year" />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="1st Year">1st Year</SelectItem>
                       <SelectItem value="2nd Year">2nd Year</SelectItem>
                       <SelectItem value="3rd Year">3rd Year</SelectItem>
                     </SelectContent>

@@ -24,7 +24,7 @@ export function Eligibility() {
           eyebrow="Who Can Participate"
           title="Eligibility"
           highlight="Criteria"
-          description="Exclusively curated for 2nd and 3rd year innovators from CSM and CSD departments of AIET Vizianagaram."
+          description="Exclusively curated for 1st, 2nd, and 3rd year innovators from CSM and CSD departments of AIET Vizianagaram."
         />
 
         {/* Core Eligibility Cards Grid */}
