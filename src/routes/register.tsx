@@ -50,6 +50,7 @@ function RegisterPage() {
   ]);
 
   const [registeredTeam, setRegisteredTeam] = useState<Team | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleMemberChange = (index: number, field: string, value: string) => {
     const updated = [...members];
@@ -70,8 +71,9 @@ function RegisterPage() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
     if (!teamName.trim()) {
       toast.error("Please enter your Team Name");
@@ -86,29 +88,37 @@ function RegisterPage() {
       return;
     }
 
-    // Keep all members with a non-empty name (email is optional for members 2-4)
-    const validMembers = members
-      .filter((m) => m.name.trim().length > 0)
-      .map((m) => ({
-        ...m,
-        name: m.name.trim(),
-        email: m.email.trim(),
-      }));
+    setIsSubmitting(true);
+    try {
+      // Keep all members with a non-empty name (email is optional for members 2-4)
+      const validMembers = members
+        .filter((m) => m.name.trim().length > 0)
+        .map((m) => ({
+          ...m,
+          name: m.name.trim(),
+          email: m.email.trim(),
+        }));
 
-    const newTeam = db.registerTeam({
-      teamName: teamName.trim(),
-      academicYear,
-      theme,
-      problemStatement,
-      members: validMembers,
-      paymentTransactionId: txId.trim(),
-      paymentProofUrl: receiptPreview || "/receipt-placeholder.png",
-      paymentStatus: "pending",
-      attendanceStatus: "registered",
-    });
+      const newTeam = await db.registerTeamAsync({
+        teamName: teamName.trim(),
+        academicYear,
+        theme,
+        problemStatement,
+        members: validMembers,
+        paymentTransactionId: txId.trim(),
+        paymentProofUrl: receiptPreview || "/receipt-placeholder.png",
+        paymentStatus: "pending",
+        attendanceStatus: "registered",
+      });
 
-    setRegisteredTeam(newTeam);
-    toast.success(`Team registered successfully! Team ID: ${newTeam.teamId}`);
+      setRegisteredTeam(newTeam);
+      toast.success(`Team registered successfully! Team ID: ${newTeam.teamId}`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to save registration. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -423,8 +433,8 @@ function RegisterPage() {
               )}
             </div>
 
-            <Button type="submit" size="lg" className="w-full bg-cyan hover:bg-cyan/90 text-slate-950 font-bold">
-              Submit Registration & Submit Payment Proof
+            <Button type="submit" size="lg" disabled={isSubmitting} className="w-full bg-cyan hover:bg-cyan/90 text-slate-950 font-bold">
+              {isSubmitting ? "Submitting Registration..." : "Submit Registration & Submit Payment Proof"}
             </Button>
           </form>
         )}

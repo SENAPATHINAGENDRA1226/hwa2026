@@ -38,18 +38,25 @@ function StudentPortal() {
   const [errorMessage, setErrorMessage] = useState("");
   const [hasAttempted, setHasAttempted] = useState(false);
 
-  // Check URL query parameters or session storage on mount
+  // Check URL query parameters or session storage on mount & sync from cloud
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    let active = true;
+    const init = async () => {
+      await db.syncFromCloud();
+      if (!active || typeof window === "undefined") return;
       const params = new URLSearchParams(window.location.search);
       const urlTeamId = params.get("teamId") || sessionStorage.getItem("hwa_active_team_id");
       if (urlTeamId) {
-        verifyAndLoadTeam(urlTeamId);
+        await verifyAndLoadTeam(urlTeamId);
       }
-    }
+    };
+    void init();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const verifyAndLoadTeam = (input: string) => {
+  const verifyAndLoadTeam = async (input: string) => {
     const trimmed = input.trim();
     if (!trimmed) {
       setErrorMessage("Please enter your Team ID.");
@@ -57,7 +64,11 @@ function StudentPortal() {
       return;
     }
 
-    const found = db.getTeam(trimmed);
+    let found = db.getTeam(trimmed);
+    if (!found) {
+      await db.syncFromCloud();
+      found = db.getTeam(trimmed);
+    }
     if (found) {
       setSelectedTeam(found);
       setTeamInput(found.teamId);

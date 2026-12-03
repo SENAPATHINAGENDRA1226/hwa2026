@@ -115,6 +115,15 @@ function AdminCommandCenter() {
       }
     }
     refreshAll();
+    const unsub = db.subscribe(refreshAll);
+    void db.syncFromCloud();
+    const timer = setInterval(() => {
+      void db.syncFromCloud();
+    }, 15000);
+    return () => {
+      unsub();
+      clearInterval(timer);
+    };
   }, []);
 
   const handleAdminLogin = (e: React.FormEvent) => {

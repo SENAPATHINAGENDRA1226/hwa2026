@@ -132,9 +132,17 @@ function JudgePortalPage() {
   };
 
   useEffect(() => {
-    if (isAuthenticated) {
-      refreshData();
-    }
+    if (!isAuthenticated) return;
+    refreshData();
+    const unsub = db.subscribe(refreshData);
+    void db.syncFromCloud();
+    const timer = setInterval(() => {
+      void db.syncFromCloud();
+    }, 15000);
+    return () => {
+      unsub();
+      clearInterval(timer);
+    };
   }, [isAuthenticated]);
 
   const handleLogin = (e: React.FormEvent) => {

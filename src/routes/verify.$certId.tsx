@@ -14,10 +14,20 @@ function VerifyCertificatePage() {
   const [cert, setCert] = useState<CertificateRecord | null | undefined>(undefined);
 
   useEffect(() => {
-    if (certId) {
-      const found = db.getCertificateById(certId);
-      setCert(found || null);
-    }
+    let active = true;
+    const verify = async () => {
+      if (!certId) return;
+      let found = db.getCertificateById(certId);
+      if (!found) {
+        await db.syncFromCloud();
+        found = db.getCertificateById(certId);
+      }
+      if (active) setCert(found || null);
+    };
+    void verify();
+    return () => {
+      active = false;
+    };
   }, [certId]);
 
   return (

@@ -11,6 +11,13 @@ import {
   CertificateCategory,
   PaymentStatus,
 } from "./types";
+import {
+  isFirebaseConfigured,
+  firestoreSetDoc,
+  firestoreDeleteDoc,
+  firestoreGetDoc,
+  firestoreListCollection,
+} from "./firebase";
 
 const STORAGE_KEY_PREFIX = "hwa_2026_prod_";
 
@@ -59,8 +66,110 @@ function setItem<T>(key: string, value: T): void {
 }
 
 class HwaDatabase {
+  private pendingWrites = new Set<Promise<void>>();
+  private listeners = new Set<() => void>();
+  private syncPromise: Promise<void> | null = null;
+
   constructor() {
     this.ensureInitialized();
+  }
+
+  private cloudWrite(fn: () => Promise<void>) {
+    if (!isFirebaseConfigured()) return;
+    const p = fn()
+      .catch((err) => {
+        console.error("Cloud Firestore sync error:", err);
+      })
+      .finally(() => {
+        this.pendingWrites.delete(p);
+      });
+    this.pendingWrites.add(p);
+  }
+
+  async flushCloudWrites(): Promise<void> {
+    if (this.pendingWrites.size === 0) return;
+    await Promise.all(Array.from(this.pendingWrites));
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notifyListeners() {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
+
+  async syncFromCloud(): Promise<void> {
+    if (!isFirebaseConfigured()) return;
+    if (this.syncPromise) return this.syncPromise;
+
+    this.syncPromise = (async () => {
+      try {
+        const [
+          teams,
+          r1Evals,
+          r1Selections,
+          r2Evals,
+          finalResults,
+          certificates,
+          auditLogs,
+          r1Pub,
+          finalPub,
+          certTemplate,
+        ] = await Promise.all([
+          firestoreListCollection<Team>("hwa_teams"),
+          firestoreListCollection<Round1Evaluation>("hwa_r1_evals"),
+          firestoreListCollection<Round1Selection>("hwa_r1_selections"),
+          firestoreListCollection<Round2Evaluation>("hwa_r2_evals"),
+          firestoreListCollection<FinalResult>("hwa_final_results"),
+          firestoreListCollection<CertificateRecord>("hwa_certificates"),
+          firestoreListCollection<AuditLog>("hwa_audit_logs"),
+          firestoreGetDoc<ResultPublication>("hwa_settings", "round_1_pub"),
+          firestoreGetDoc<ResultPublication>("hwa_settings", "final_pub"),
+          firestoreGetDoc<CertificateTemplate>("hwa_settings", "certificate_template"),
+        ]);
+
+        teams.sort((a, b) => a.teamId.localeCompare(b.teamId));
+        auditLogs.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+
+        setItem("teams", teams);
+        setItem("round_1_evaluations", r1Evals);
+        setItem("round_1_selections", r1Selections);
+        setItem("round_2_evaluations", r2Evals);
+        setItem("final_results", finalResults);
+        setItem("certificate_records", certificates);
+        if (auditLogs.length > 0) {
+          setItem("audit_logs", auditLogs.slice(0, 100));
+        }
+
+        const pubs: ResultPublication[] = [
+          r1Pub ?? { round: "round_1", isPublished: false },
+          finalPub ?? { round: "final", isPublished: false },
+        ];
+        setItem("result_publications", pubs);
+
+        if (certTemplate) {
+          setItem("certificate_template", certTemplate);
+        }
+
+        this.notifyListeners();
+      } catch (err) {
+        console.error("Failed to sync from Firestore:", err);
+      } finally {
+        this.syncPromise = null;
+      }
+    })();
+
+    return this.syncPromise;
   }
 
   private ensureInitialized() {
@@ -98,7 +207,12 @@ class HwaDatabase {
 
   registerTeam(newTeamData: Omit<Team, "id" | "teamId" | "registeredAt">): Team {
     const teams = this.getTeams();
-    const nextNumber = teams.length + 101;
+    const maxExisting = teams.reduce((max, t) => {
+      const m = t.teamId.match(/(\d+)$/);
+      const n = m ? Number(m[1]) : 0;
+      return n > max ? n : max;
+    }, 100);
+    const nextNumber = Math.max(teams.length + 101, maxExisting + 1);
     const teamId = `HWA-2026-${nextNumber}`;
     const newTeam: Team = {
       ...newTeamData,
@@ -112,14 +226,35 @@ class HwaDatabase {
 
     // Initial selection record
     const selections = this.getRound1Selections();
-    selections.push({
+    const initialSelection: Round1Selection = {
       teamId,
       status: "pending_review",
-    });
+    };
+    selections.push(initialSelection);
     setItem("round_1_selections", selections);
+
+    this.cloudWrite(async () => {
+      await Promise.all([
+        firestoreSetDoc("hwa_teams", newTeam.teamId, newTeam),
+        firestoreSetDoc("hwa_r1_selections", newTeam.teamId, initialSelection),
+      ]);
+    });
 
     this.addAuditLog("TEAM_REGISTERED", "Student Portal", { teamId, teamName: newTeam.teamName });
     return newTeam;
+  }
+
+  async registerTeamAsync(newTeamData: Omit<Team, "id" | "teamId" | "registeredAt">): Promise<Team> {
+    if (isFirebaseConfigured()) {
+      const cloudTeams = await firestoreListCollection<Team>("hwa_teams").catch(() => null);
+      if (cloudTeams) {
+        cloudTeams.sort((a, b) => a.teamId.localeCompare(b.teamId));
+        setItem("teams", cloudTeams);
+      }
+    }
+    const team = this.registerTeam(newTeamData);
+    await this.flushCloudWrites();
+    return team;
   }
 
   verifyPayment(teamId: string, status: PaymentStatus, adminName = "Super Admin") {
@@ -128,6 +263,8 @@ class HwaDatabase {
     if (index !== -1) {
       teams[index]!.paymentStatus = status;
       setItem("teams", teams);
+      const updated = teams[index]!;
+      this.cloudWrite(() => firestoreSetDoc("hwa_teams", updated.teamId, updated));
       this.addAuditLog("PAYMENT_STATUS_UPDATED", adminName, { teamId, status });
     }
   }
@@ -142,6 +279,8 @@ class HwaDatabase {
     if (index !== -1) {
       teams[index]!.attendanceStatus = status;
       setItem("teams", teams);
+      const updated = teams[index]!;
+      this.cloudWrite(() => firestoreSetDoc("hwa_teams", updated.teamId, updated));
       this.addAuditLog(
         status === "checked_in" ? "ATTENDANCE_CHECKED_IN" : "ATTENDANCE_RESET_PENDING",
         adminName,
@@ -190,6 +329,7 @@ class HwaDatabase {
     }
 
     setItem("round_1_evaluations", evaluations);
+    this.cloudWrite(() => firestoreSetDoc("hwa_r1_evals", record.teamId, record));
     this.addAuditLog(
       existingIndex !== -1 ? "ROUND_1_EVALUATION_UPDATED" : "ROUND_1_EVALUATION_SUBMITTED",
       evaluation.judgeName,
@@ -236,6 +376,10 @@ class HwaDatabase {
     }
 
     setItem("round_1_selections", selections);
+    const updatedSelection = selections.find((s) => s.teamId === teamId);
+    if (updatedSelection) {
+      this.cloudWrite(() => firestoreSetDoc("hwa_r1_selections", teamId, updatedSelection));
+    }
     this.addAuditLog("ROUND_1_SELECTION_UPDATED", adminName, { teamId, status });
   }
 
@@ -266,6 +410,10 @@ class HwaDatabase {
       }
     }
     setItem("round_1_selections", selections);
+    this.cloudWrite(async () => {
+      const changed = selections.filter((s) => teamIds.includes(s.teamId));
+      await Promise.all(changed.map((s) => firestoreSetDoc("hwa_r1_selections", s.teamId, s)));
+    });
     this.addAuditLog("ROUND_1_BATCH_SELECTION", adminName, { count: teamIds.length, status });
   }
 
@@ -314,6 +462,7 @@ class HwaDatabase {
       publications.push(record);
     }
     setItem("result_publications", publications);
+    this.cloudWrite(() => firestoreSetDoc("hwa_settings", "round_1_pub", record));
 
     // AUTO-GENERATE CATEGORY A CERTIFICATES FOR NON-SELECTED TEAMS
     this.issueCategoryACertificates(adminName);
@@ -368,6 +517,7 @@ class HwaDatabase {
     }
 
     setItem("round_2_evaluations", evaluations);
+    this.cloudWrite(() => firestoreSetDoc("hwa_r2_evals", record.teamId, record));
     this.addAuditLog(
       existingIndex !== -1 ? "ROUND_2_EVALUATION_UPDATED" : "ROUND_2_EVALUATION_SUBMITTED",
       evaluation.judgeName,
@@ -429,6 +579,9 @@ class HwaDatabase {
     }
 
     setItem("final_results", finalResults);
+    this.cloudWrite(async () => {
+      await Promise.all(finalResults.map((r) => firestoreSetDoc("hwa_final_results", r.teamId, r)));
+    });
     this.addAuditLog("FINAL_RANKINGS_UPDATED", adminName, {
       winnerTeamId,
       runnerUpTeamId,
@@ -467,6 +620,7 @@ class HwaDatabase {
       publications.push(record);
     }
     setItem("result_publications", publications);
+    this.cloudWrite(() => firestoreSetDoc("hwa_settings", "final_pub", record));
 
     // AUTO-GENERATE CATEGORY B CERTIFICATES FOR ROUND 2 TEAMS
     this.issueCategoryBCertificates(adminName);
@@ -545,13 +699,14 @@ class HwaDatabase {
       }
     }
 
+    const createdCerts: CertificateRecord[] = [];
     for (const member of team.members) {
       if (!member.name.trim()) continue;
       const exists = this.hasMemberCertificate(certs, team.teamId, member);
       if (!exists) {
         updated = true;
         const certId = `HWA-CERT-${category === "round_1_participation" ? "R1" : "R2"}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-        certs.push({
+        const newCert: CertificateRecord = {
           id: `cert-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           certificateId: certId,
           teamId: team.teamId,
@@ -562,12 +717,17 @@ class HwaDatabase {
           issuedAt: new Date().toISOString(),
           verificationCode: Math.random().toString(36).substring(2, 10).toUpperCase(),
           template: templateType,
-        });
+        };
+        certs.push(newCert);
+        createdCerts.push(newCert);
       }
     }
 
     if (updated) {
       setItem("certificate_records", certs);
+      this.cloudWrite(async () => {
+        await Promise.all(createdCerts.map((c) => firestoreSetDoc("hwa_certificates", c.certificateId, c)));
+      });
     }
 
     return this.getCertificatesForTeam(teamId);
@@ -585,6 +745,7 @@ class HwaDatabase {
 
   saveCertificateTemplate(template: CertificateTemplate) {
     setItem("certificate_template", template);
+    this.cloudWrite(() => firestoreSetDoc("hwa_settings", "certificate_template", template));
     this.addAuditLog("CERTIFICATE_TEMPLATE_SAVED", template.updatedBy, {
       updatedAt: template.updatedAt,
       nameYPercent: template.nameYPercent,
@@ -598,6 +759,7 @@ class HwaDatabase {
       } catch {}
     }
     delete inMemoryStore[STORAGE_KEY_PREFIX + "certificate_template"];
+    this.cloudWrite(() => firestoreDeleteDoc("hwa_settings", "certificate_template"));
     this.addAuditLog("CERTIFICATE_TEMPLATE_CLEARED", "Super Admin", {});
   }
 
@@ -607,6 +769,7 @@ class HwaDatabase {
     const teams = this.getTeams().filter((t) => notSelectedTeamIds.includes(t.teamId));
     const certs = this.getCertificateRecords();
 
+    const createdCerts: CertificateRecord[] = [];
     let count = 0;
     for (const team of teams) {
       for (const member of team.members) {
@@ -616,7 +779,7 @@ class HwaDatabase {
         if (!exists) {
           count++;
           const certId = `HWA-CERT-R1-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-          certs.push({
+          const newCert: CertificateRecord = {
             id: `cert-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             certificateId: certId,
             teamId: team.teamId,
@@ -627,11 +790,18 @@ class HwaDatabase {
             issuedAt: new Date().toISOString(),
             verificationCode: Math.random().toString(36).substring(2, 10).toUpperCase(),
             template: "participation_round_1",
-          });
+          };
+          certs.push(newCert);
+          createdCerts.push(newCert);
         }
       }
     }
     setItem("certificate_records", certs);
+    if (createdCerts.length > 0) {
+      this.cloudWrite(async () => {
+        await Promise.all(createdCerts.map((c) => firestoreSetDoc("hwa_certificates", c.certificateId, c)));
+      });
+    }
     this.addAuditLog("CATEGORY_A_CERTIFICATES_ISSUED", adminName, { generatedCount: count });
   }
 
@@ -639,6 +809,7 @@ class HwaDatabase {
     const finalResults = this.getFinalResults();
     const teams = this.getTeams();
     const certs = this.getCertificateRecords();
+    const createdCerts: CertificateRecord[] = [];
 
     let count = 0;
     for (const res of finalResults) {
@@ -665,7 +836,7 @@ class HwaDatabase {
         if (!exists) {
           count++;
           const certId = `HWA-CERT-R2-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-          certs.push({
+          const newCert: CertificateRecord = {
             id: `cert-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             certificateId: certId,
             teamId: team.teamId,
@@ -676,11 +847,18 @@ class HwaDatabase {
             issuedAt: new Date().toISOString(),
             verificationCode: Math.random().toString(36).substring(2, 10).toUpperCase(),
             template: tmpl,
-          });
+          };
+          certs.push(newCert);
+          createdCerts.push(newCert);
         }
       }
     }
     setItem("certificate_records", certs);
+    if (createdCerts.length > 0) {
+      this.cloudWrite(async () => {
+        await Promise.all(createdCerts.map((c) => firestoreSetDoc("hwa_certificates", c.certificateId, c)));
+      });
+    }
     this.addAuditLog("CATEGORY_B_CERTIFICATES_ISSUED", adminName, { generatedCount: count });
   }
 
@@ -691,14 +869,16 @@ class HwaDatabase {
 
   addAuditLog(action: string, performedBy: string, details: Record<string, unknown>) {
     const logs = this.getAuditLogs();
-    logs.unshift({
+    const entry: AuditLog = {
       id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       action,
       performedBy,
       timestamp: new Date().toISOString(),
       details,
-    });
+    };
+    logs.unshift(entry);
     setItem("audit_logs", logs.slice(0, 100)); // retain last 100
+    this.cloudWrite(() => firestoreSetDoc("hwa_audit_logs", entry.id, entry));
   }
 
   // RESET / RE-SEED

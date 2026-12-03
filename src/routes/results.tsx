@@ -17,10 +17,16 @@ function PublicResultsPage() {
   const [finalResults, setFinalResults] = useState<FinalResult[]>([]);
 
   useEffect(() => {
-    setR1Pub(db.getRound1PublicationStatus());
-    setFinalPub(db.getFinalPublicationStatus());
-    setTeams(db.getTeams());
-    setFinalResults(db.getFinalResults());
+    const load = () => {
+      setR1Pub(db.getRound1PublicationStatus());
+      setFinalPub(db.getFinalPublicationStatus());
+      setTeams(db.getTeams());
+      setFinalResults(db.getFinalResults());
+    };
+    load();
+    const unsub = db.subscribe(load);
+    void db.syncFromCloud();
+    return unsub;
   }, []);
 
   const winner = finalResults.find((r) => r.position === "first_place");
