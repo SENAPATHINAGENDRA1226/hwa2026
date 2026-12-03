@@ -60,8 +60,41 @@ function RegisterPage() {
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setFileName(file.name);
+    if (!file) return;
+    setFileName(file.name);
+
+    if (file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 900;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            setReceiptPreview(canvas.toDataURL("image/jpeg", 0.65));
+          } else {
+            setReceiptPreview(ev.target?.result as string);
+          }
+          toast.success(`Attached receipt: ${file.name}`);
+        };
+        img.onerror = () => {
+          setReceiptPreview(ev.target?.result as string);
+          toast.success(`Attached receipt: ${file.name}`);
+        };
+        img.src = ev.target?.result as string;
+      };
+      reader.readAsDataURL(file);
+    } else {
+      if (file.size > 500_000) {
+        toast.info(`Attached ${file.name} (file too large for cloud preview; UTR saved).`);
+        setReceiptPreview("/receipt-placeholder.png");
+        return;
+      }
       const reader = new FileReader();
       reader.onload = (ev) => {
         setReceiptPreview(ev.target?.result as string);

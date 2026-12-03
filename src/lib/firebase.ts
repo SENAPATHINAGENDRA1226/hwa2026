@@ -8,6 +8,10 @@ export function isFirebaseConfigured(): boolean {
   return Boolean(PROJECT_ID && API_KEY);
 }
 
+export function getFirebaseProjectId(): string {
+  return PROJECT_ID;
+}
+
 function baseUrl(): string {
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(PROJECT_ID)}/databases/(default)/documents`;
 }

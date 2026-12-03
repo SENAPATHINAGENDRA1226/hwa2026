@@ -13,6 +13,7 @@ import {
 } from "./types";
 import {
   isFirebaseConfigured,
+  getFirebaseProjectId,
   firestoreSetDoc,
   firestoreDeleteDoc,
   firestoreGetDoc,
@@ -69,15 +70,31 @@ class HwaDatabase {
   private pendingWrites = new Set<Promise<void>>();
   private listeners = new Set<() => void>();
   private syncPromise: Promise<void> | null = null;
+  private lastCloudError: string | null = null;
+  private lastSyncedAt: string | null = null;
 
   constructor() {
     this.ensureInitialized();
   }
 
+  getCloudStatus() {
+    return {
+      configured: isFirebaseConfigured(),
+      projectId: getFirebaseProjectId(),
+      lastError: this.lastCloudError,
+      lastSyncedAt: this.lastSyncedAt,
+    };
+  }
+
   private cloudWrite(fn: () => Promise<void>) {
     if (!isFirebaseConfigured()) return;
     const p = fn()
+      .then(() => {
+        this.lastCloudError = null;
+      })
       .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.lastCloudError = msg;
         console.error("Cloud Firestore sync error:", err);
       })
       .finally(() => {
@@ -161,9 +178,13 @@ class HwaDatabase {
           setItem("certificate_template", certTemplate);
         }
 
+        this.lastCloudError = null;
+        this.lastSyncedAt = new Date().toISOString();
         this.notifyListeners();
       } catch (err) {
+        this.lastCloudError = err instanceof Error ? err.message : String(err);
         console.error("Failed to sync from Firestore:", err);
+        this.notifyListeners();
       } finally {
         this.syncPromise = null;
       }
@@ -246,15 +267,48 @@ class HwaDatabase {
 
   async registerTeamAsync(newTeamData: Omit<Team, "id" | "teamId" | "registeredAt">): Promise<Team> {
     if (isFirebaseConfigured()) {
-      const cloudTeams = await firestoreListCollection<Team>("hwa_teams").catch(() => null);
-      if (cloudTeams) {
-        cloudTeams.sort((a, b) => a.teamId.localeCompare(b.teamId));
-        setItem("teams", cloudTeams);
-      }
+      const cloudTeams = await firestoreListCollection<Team>("hwa_teams");
+      cloudTeams.sort((a, b) => a.teamId.localeCompare(b.teamId));
+      setItem("teams", cloudTeams);
     }
-    const team = this.registerTeam(newTeamData);
+
+    const teams = this.getTeams();
+    const maxExisting = teams.reduce((max, t) => {
+      const m = t.teamId.match(/(\d+)$/);
+      const n = m ? Number(m[1]) : 0;
+      return n > max ? n : max;
+    }, 100);
+    const nextNumber = Math.max(teams.length + 101, maxExisting + 1);
+    const teamId = `HWA-2026-${nextNumber}`;
+    const newTeam: Team = {
+      ...newTeamData,
+      id: `team-uuid-${Date.now()}`,
+      teamId,
+      registeredAt: new Date().toISOString(),
+    };
+    const initialSelection: Round1Selection = {
+      teamId,
+      status: "pending_review",
+    };
+
+    if (isFirebaseConfigured()) {
+      await Promise.all([
+        firestoreSetDoc("hwa_teams", newTeam.teamId, newTeam),
+        firestoreSetDoc("hwa_r1_selections", newTeam.teamId, initialSelection),
+      ]);
+      this.lastCloudError = null;
+      this.lastSyncedAt = new Date().toISOString();
+    }
+
+    teams.push(newTeam);
+    setItem("teams", teams);
+    const selections = this.getRound1Selections();
+    selections.push(initialSelection);
+    setItem("round_1_selections", selections);
+
+    this.addAuditLog("TEAM_REGISTERED", "Student Portal", { teamId, teamName: newTeam.teamName });
     await this.flushCloudWrites();
-    return team;
+    return newTeam;
   }
 
   verifyPayment(teamId: string, status: PaymentStatus, adminName = "Super Admin") {

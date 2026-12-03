@@ -21,6 +21,7 @@ import {
   LogOut,
   KeyRound,
   ShieldAlert,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { db } from "@/lib/db";
@@ -64,6 +65,8 @@ function AdminCommandCenter() {
 
   // State
   const [teams, setTeams] = useState<Team[]>([]);
+  const [cloudStatus, setCloudStatus] = useState(db.getCloudStatus());
+  const [isSyncing, setIsSyncing] = useState(false);
   const [r1Evals, setR1Evals] = useState<Round1Evaluation[]>([]);
   const [r1Selections, setR1Selections] = useState<Round1Selection[]>([]);
   const [r2Evals, setR2Evals] = useState<Round2Evaluation[]>([]);
@@ -97,6 +100,7 @@ function AdminCommandCenter() {
 
   const refreshAll = () => {
     setTeams(db.getTeams());
+    setCloudStatus(db.getCloudStatus());
     setR1Evals(db.getRound1Evaluations());
     setR1Selections(db.getRound1Selections());
     setR2Evals(db.getRound2Evaluations());
@@ -334,6 +338,29 @@ function AdminCommandCenter() {
           <div className="flex items-center gap-2">
             <Button
               size="sm"
+              variant="outline"
+              disabled={isSyncing}
+              onClick={async () => {
+                setIsSyncing(true);
+                await db.syncFromCloud();
+                refreshAll();
+                setIsSyncing(false);
+                const status = db.getCloudStatus();
+                if (!status.configured) {
+                  toast.error("Firebase env vars not configured on this deployment.");
+                } else if (status.lastError) {
+                  toast.error(`Cloud sync error: ${status.lastError}`);
+                } else {
+                  toast.success(`Synced with Firestore (${status.projectId})`);
+                }
+              }}
+              className="text-xs h-8 gap-1.5 border-cyan/40 text-cyan hover:bg-cyan/10"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`} />
+              {isSyncing ? "Syncing..." : "Sync Cloud"}
+            </Button>
+            <Button
+              size="sm"
               variant="destructive"
               onClick={() => {
                 if (confirm("Reset demo data to clean initial state?")) {
@@ -359,6 +386,24 @@ function AdminCommandCenter() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 pt-8">
+        {(!cloudStatus.configured || cloudStatus.lastError) && (
+          <div className="mb-6 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-start gap-3">
+            <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              {!cloudStatus.configured ? (
+                <>
+                  <strong className="font-semibold">Cloud Sync Not Active:</strong>{" "}
+                  <code>VITE_FIREBASE_PROJECT_ID</code> or <code>VITE_FIREBASE_API_KEY</code> was not present when this site was built. Add both in Vercel → Settings → Environment Variables (for Production/Preview) and redeploy.
+                </>
+              ) : (
+                <>
+                  <strong className="font-semibold">Cloud Firestore Error ({cloudStatus.projectId}):</strong>{" "}
+                  {cloudStatus.lastError}
+                </>
+              )}
+            </div>
+          </div>
+        )}
         {/* Navigation Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="flex flex-wrap w-full justify-start gap-1 bg-muted/40 p-1 rounded-xl h-auto">
