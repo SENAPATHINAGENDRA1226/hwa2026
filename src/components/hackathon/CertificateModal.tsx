@@ -41,13 +41,12 @@ export function CertificateModal({
   const getCategoryTitle = (cat: CertificateRecord["category"]) => {
     switch (cat) {
       case "winner":
-        return "CERTIFICATE OF EXCELLENCE — 1ST PLACE WINNER";
+        return "WINNER CERTIFICATE — 1ST PLACE";
       case "runner_up":
-        return "CERTIFICATE OF MERIT — 2ND PLACE RUNNER-UP";
+        return "RUNNER-UP CERTIFICATE — 2ND PLACE";
       case "third_place":
-        return "CERTIFICATE OF MERIT — 3RD PLACE";
       case "round_2_participation":
-        return "CERTIFICATE OF FINALIST PARTICIPATION — ROUND 2";
+        return "CERTIFICATE OF EXCELLENCE — ROUND 2";
       case "round_1_participation":
       default:
         return "CERTIFICATE OF PARTICIPATION — ROUND 1";
@@ -71,23 +70,53 @@ export function CertificateModal({
     window.print();
   };
 
-  const DEFAULT_PARTICIPATION_TEMPLATE_URL = "/certificate-participation-template.jpg";
+  const OFFICIAL_TEMPLATE_CONFIG: Record<
+    CertificateRecord["category"],
+    { url: string; canvasYRatio: number; previewTopPercent: string }
+  > = {
+    round_1_participation: {
+      url: "/certificate of participation.jpeg",
+      canvasYRatio: 0.558,
+      previewTopPercent: "50.5%",
+    },
+    round_2_participation: {
+      url: "/certificate of excellence.jpeg",
+      canvasYRatio: 0.548,
+      previewTopPercent: "49.5%",
+    },
+    third_place: {
+      url: "/certificate of excellence.jpeg",
+      canvasYRatio: 0.548,
+      previewTopPercent: "49.5%",
+    },
+    runner_up: {
+      url: "/certificate of runner.jpeg",
+      canvasYRatio: 0.552,
+      previewTopPercent: "50%",
+    },
+    winner: {
+      url: "/certificate of winner.jpeg",
+      canvasYRatio: 0.582,
+      previewTopPercent: "52.8%",
+    },
+  };
 
-  const isOfficialParticipationTemplate = (cert: CertificateRecord, tmpl: CertificateTemplate | null) =>
-    !tmpl?.imageUrl && cert.category === "round_1_participation";
+  const getOfficialTemplate = (cert: CertificateRecord, tmpl: CertificateTemplate | null) =>
+    !tmpl?.imageUrl ? OFFICIAL_TEMPLATE_CONFIG[cert.category] : null;
 
   const generateCanvas = async (cert: CertificateRecord, tmpl: CertificateTemplate | null): Promise<HTMLCanvasElement> => {
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Could not initialize canvas");
 
-    if (isOfficialParticipationTemplate(cert, tmpl)) {
+    const officialTemplate = getOfficialTemplate(cert, tmpl);
+    if (officialTemplate) {
       const bgImg = new Image();
       bgImg.crossOrigin = "anonymous";
       await new Promise<void>((resolve, reject) => {
         bgImg.onload = () => resolve();
-        bgImg.onerror = () => reject(new Error("Failed to load participation certificate template"));
-        bgImg.src = DEFAULT_PARTICIPATION_TEMPLATE_URL;
+        bgImg.onerror = () => reject(new Error("Failed to load certificate template"));
+        bgImg.src = encodeURI(officialTemplate.url);
       });
 
       const width = bgImg.naturalWidth || 1600;
@@ -109,7 +138,7 @@ export function CertificateModal({
       ctx.textAlign = "center";
       ctx.textBaseline = "alphabetic";
       ctx.fillStyle = "#0b1e4a";
-      ctx.fillText(cert.recipientName, width * 0.62, height * 0.558);
+      ctx.fillText(cert.recipientName, width * 0.62, height * officialTemplate.canvasYRatio);
 
       // Subtle verification ID at the very bottom edge
       ctx.font = `${Math.max(10, Math.round(width * 0.0085))}px monospace`;
@@ -402,51 +431,58 @@ export function CertificateModal({
 
         {/* Certificate Display Area (Scrollable & Responsive) */}
         <div className="flex-1 overflow-y-auto overflow-x-auto p-3 sm:p-6 bg-zinc-950 flex flex-col items-center justify-start min-h-75">
-          {isOfficialParticipationTemplate(certificate, template) ? (
-            /* Official Round 1 Participation Certificate Template */
-            <div
-              ref={certRef}
-              id="printable-certificate"
-              className="relative w-full max-w-212.5 bg-white shadow-2xl overflow-hidden rounded-lg border border-border shrink-0 my-auto select-none"
-            >
-              <img
-                src={DEFAULT_PARTICIPATION_TEMPLATE_URL}
-                alt="Hack With Avanthi 2026 Certificate of Participation"
-                className="w-full h-auto block"
-              />
-              {/* Student Name placed on the Mr./Ms. dotted line */}
-              <div
-                className="absolute flex items-end justify-center text-center pointer-events-none"
-                style={{
-                  left: "33%",
-                  width: "58%",
-                  top: "50.5%",
-                  height: "6.2%",
-                }}
-              >
-                <span
-                  className="font-serif italic font-bold truncate px-2 leading-none"
-                  style={{
-                    color: "#0b1e4a",
-                    fontSize: "clamp(11px, 2.3vw, 22px)",
-                  }}
+          {(() => {
+            const officialTemplate = getOfficialTemplate(certificate, template);
+            if (officialTemplate) {
+              return (
+                /* Official Certificate Template View */
+                <div
+                  ref={certRef}
+                  id="printable-certificate"
+                  className="relative w-full max-w-212.5 bg-white shadow-2xl overflow-hidden rounded-lg border border-border shrink-0 my-auto select-none"
                 >
-                  {certificate.recipientName}
-                </span>
-              </div>
-              {/* Subtle verification footer */}
-              <div
-                className="absolute left-0 right-0 text-center font-mono pointer-events-none"
-                style={{
-                  bottom: "0.8%",
-                  color: "rgba(11, 30, 74, 0.55)",
-                  fontSize: "clamp(7px, 0.9vw, 10px)",
-                }}
-              >
-                ID: {certificate.certificateId} • Code: {certificate.verificationCode}
-              </div>
-            </div>
-          ) : template?.imageUrl ? (
+                  <img
+                    src={encodeURI(officialTemplate.url)}
+                    alt={`Hack With Avanthi 2026 ${getCategoryTitle(certificate.category)}`}
+                    className="w-full h-auto block"
+                  />
+                  {/* Student Name placed on the Mr./Ms. dotted line */}
+                  <div
+                    className="absolute flex items-end justify-center text-center pointer-events-none"
+                    style={{
+                      left: "33%",
+                      width: "58%",
+                      top: officialTemplate.previewTopPercent,
+                      height: "6.2%",
+                    }}
+                  >
+                    <span
+                      className="font-serif italic font-bold truncate px-2 leading-none"
+                      style={{
+                        color: "#0b1e4a",
+                        fontSize: "clamp(11px, 2.3vw, 22px)",
+                      }}
+                    >
+                      {certificate.recipientName}
+                    </span>
+                  </div>
+                  {/* Subtle verification footer */}
+                  <div
+                    className="absolute left-0 right-0 text-center font-mono pointer-events-none"
+                    style={{
+                      bottom: "0.8%",
+                      color: "rgba(11, 30, 74, 0.55)",
+                      fontSize: "clamp(7px, 0.9vw, 10px)",
+                    }}
+                  >
+                    ID: {certificate.certificateId} • Code: {certificate.verificationCode}
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })()}
+          {!getOfficialTemplate(certificate, template) && (template?.imageUrl ? (
             /* Custom Uploaded Template View */
             <div
               ref={certRef}
@@ -585,7 +621,7 @@ export function CertificateModal({
                 </div>
               </div>
             </div>
-          )}
+          ))}
         </div>
 
         {/* Mobile Sticky Bottom Action Bar */}

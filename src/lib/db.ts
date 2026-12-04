@@ -696,12 +696,14 @@ class HwaDatabase {
     certs: CertificateRecord[],
     teamId: string,
     member: { name: string; email: string },
+    category?: CertificateCategory,
   ): boolean {
     const targetName = member.name.trim().toLowerCase();
     const targetEmail = member.email.trim().toLowerCase();
     return certs.some(
       (c) =>
         c.teamId === teamId &&
+        (!category || c.category === category) &&
         c.recipientName.trim().toLowerCase() === targetName &&
         (!targetEmail || c.recipientEmail.trim().toLowerCase() === targetEmail),
     );
@@ -728,25 +730,20 @@ class HwaDatabase {
     let category: CertificateCategory = "round_1_participation";
     let templateType = "participation_round_1";
 
-    if (finalPub.isPublished && teamFinal) {
-      if (teamFinal.position === "first_place") {
+    if (finalPub.isPublished && (teamFinal || r1Selection?.status === "selected")) {
+      if (teamFinal?.position === "first_place") {
         category = "winner";
         templateType = "champion_1st";
-      } else if (teamFinal.position === "second_place") {
+      } else if (teamFinal?.position === "second_place") {
         category = "runner_up";
         templateType = "runner_up_2nd";
-      } else if (teamFinal.position === "third_place") {
-        category = "third_place";
-        templateType = "third_place_3rd";
       } else {
         category = "round_2_participation";
         templateType = "round_2_finalist";
       }
     } else if (r1Pub.isPublished) {
       if (r1Selection?.status === "selected") {
-        if (!finalPub.isPublished) {
-          return this.getCertificatesForTeam(teamId);
-        }
+        return this.getCertificatesForTeam(teamId);
       } else {
         category = "round_1_participation";
         templateType = "participation_round_1";
@@ -756,7 +753,7 @@ class HwaDatabase {
     const createdCerts: CertificateRecord[] = [];
     for (const member of team.members) {
       if (!member.name.trim()) continue;
-      const exists = this.hasMemberCertificate(certs, team.teamId, member);
+      const exists = this.hasMemberCertificate(certs, team.teamId, member, category);
       if (!exists) {
         updated = true;
         const certId = `HWA-CERT-${category === "round_1_participation" ? "R1" : "R2"}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
@@ -819,8 +816,10 @@ class HwaDatabase {
 
   private issueCategoryACertificates(adminName: string) {
     const selections = this.getRound1Selections();
-    const notSelectedTeamIds = selections.filter((s) => s.status === "not_selected").map((s) => s.teamId);
-    const teams = this.getTeams().filter((t) => notSelectedTeamIds.includes(t.teamId));
+    const teams = this.getTeams().filter((t) => {
+      const sel = selections.find((s) => s.teamId === t.teamId);
+      return sel?.status !== "selected";
+    });
     const certs = this.getCertificateRecords();
 
     const createdCerts: CertificateRecord[] = [];
@@ -829,7 +828,7 @@ class HwaDatabase {
       for (const member of team.members) {
         if (!member.name.trim()) continue;
         // Guard against duplicate
-        const exists = this.hasMemberCertificate(certs, team.teamId, member);
+        const exists = this.hasMemberCertificate(certs, team.teamId, member, "round_1_participation");
         if (!exists) {
           count++;
           const certId = `HWA-CERT-R1-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
@@ -878,15 +877,12 @@ class HwaDatabase {
       } else if (res.position === "second_place") {
         cat = "runner_up";
         tmpl = "runner_up_2nd";
-      } else if (res.position === "third_place") {
-        cat = "third_place";
-        tmpl = "third_place_3rd";
       }
 
       for (const member of team.members) {
         if (!member.name.trim()) continue;
         // Prevent duplicate assignment
-        const exists = this.hasMemberCertificate(certs, team.teamId, member);
+        const exists = this.hasMemberCertificate(certs, team.teamId, member, cat);
         if (!exists) {
           count++;
           const certId = `HWA-CERT-R2-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
