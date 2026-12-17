@@ -1,3 +1,5 @@
+import { AcademicYearSelect } from "@/components/academic-year-select";
+import type { AcademicYear } from "@/lib/types";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import {
@@ -64,19 +66,30 @@ function AdminCommandCenter() {
   const [activeTab, setActiveTab] = useState("overview");
 
   // State
-  const [teams, setTeams] = useState<Team[]>([]);
+  const [year, setYear] = useState<AcademicYear>("1st Year");
+  const [registrationYear, setRegistrationYear] = useState<AcademicYear | "all">("all");
+  const [allTeams, setTeams] = useState<Team[]>([]);
   const [cloudStatus, setCloudStatus] = useState(db.getCloudStatus());
   const [isSyncing, setIsSyncing] = useState(false);
-  const [r1Evals, setR1Evals] = useState<Round1Evaluation[]>([]);
-  const [r1Selections, setR1Selections] = useState<Round1Selection[]>([]);
-  const [r2Evals, setR2Evals] = useState<Round2Evaluation[]>([]);
-  const [finalResults, setFinalResults] = useState<FinalResult[]>([]);
+  const [allR1Evals, setR1Evals] = useState<Round1Evaluation[]>([]);
+  const [allR1Selections, setR1Selections] = useState<Round1Selection[]>([]);
+  const [allR2Evals, setR2Evals] = useState<Round2Evaluation[]>([]);
+  const [allFinalResults, setFinalResults] = useState<FinalResult[]>([]);
   const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
   // Publication Status
-  const [r1Pub, setR1Pub] = useState(db.getRound1PublicationStatus());
-  const [finalPub, setFinalPub] = useState(db.getFinalPublicationStatus());
+  const r1Pub = db.getRound1PublicationStatus(year);
+  const finalPub = db.getFinalPublicationStatus(year);
+  const teams = allTeams.filter((team) => team.academicYear === year);
+  const ids = new Set(teams.map((team) => team.teamId));
+  const r1Evals = allR1Evals.filter((record) => ids.has(record.teamId));
+  const r1Selections = allR1Selections.filter((record) => ids.has(record.teamId));
+  const r2Evals = allR2Evals.filter((record) => ids.has(record.teamId));
+  const finalResults = allFinalResults.filter((record) => ids.has(record.teamId));
+  const registrationTeams = registrationYear === "all"
+    ? allTeams
+    : allTeams.filter((team) => team.academicYear === registrationYear);
 
   // Dialogs
   const [showR1ReleaseModal, setShowR1ReleaseModal] = useState(false);
@@ -107,8 +120,6 @@ function AdminCommandCenter() {
     setFinalResults(db.getFinalResults());
     setCertificates(db.getCertificateRecords());
     setAuditLogs(db.getAuditLogs());
-    setR1Pub(db.getRound1PublicationStatus());
-    setFinalPub(db.getFinalPublicationStatus());
   };
 
   useEffect(() => {
@@ -158,15 +169,15 @@ function AdminCommandCenter() {
     toast.info("Super Admin session closed.");
   };
 
-  // Update existing selections on data load
+  const savedWinner = finalResults.find((r) => r.position === "first_place")?.teamId ?? "";
+  const savedRunnerUp = finalResults.find((r) => r.position === "second_place")?.teamId ?? "";
+  const savedThird = finalResults.find((r) => r.position === "third_place")?.teamId ?? "";
+
   useEffect(() => {
-    const existingWinner = finalResults.find((r) => r.position === "first_place");
-    const existingRunnerUp = finalResults.find((r) => r.position === "second_place");
-    const existingThird = finalResults.find((r) => r.position === "third_place");
-    if (existingWinner) setWinnerTeamId(existingWinner.teamId);
-    if (existingRunnerUp) setRunnerUpTeamId(existingRunnerUp.teamId);
-    if (existingThird) setThirdPlaceTeamId(existingThird.teamId);
-  }, [finalResults]);
+    setWinnerTeamId(savedWinner);
+    setRunnerUpTeamId(savedRunnerUp);
+    setThirdPlaceTeamId(savedThird);
+  }, [year, savedWinner, savedRunnerUp, savedThird]);
 
   // Round 1 Selection Actions
   const handleToggleSelection = (teamId: string, currentStatus?: string) => {
@@ -204,7 +215,7 @@ function AdminCommandCenter() {
 
   const handleReleaseRound1 = () => {
     try {
-      db.publishRound1Results("Super Admin");
+      db.publishRound1Results("Super Admin", year);
       setShowR1ReleaseModal(false);
       refreshAll();
       toast.success("Round 1 Results RELEASED! Category A participation certificates generated.");
@@ -221,7 +232,7 @@ function AdminCommandCenter() {
       return;
     }
     try {
-      db.setFinalRankings(winnerTeamId, runnerUpTeamId, thirdPlaceTeamId || undefined, "Super Admin");
+      db.setFinalRankings(winnerTeamId, runnerUpTeamId, thirdPlaceTeamId || undefined, "Super Admin", year);
       refreshAll();
       toast.success("Final rankings verified & updated.");
     } catch (err: unknown) {
@@ -231,7 +242,7 @@ function AdminCommandCenter() {
 
   const handleReleaseFinalResults = () => {
     try {
-      db.publishFinalResults("Super Admin");
+      db.publishFinalResults("Super Admin", year);
       setShowFinalReleaseModal(false);
       refreshAll();
       toast.success("FINAL RESULTS RELEASED! Category B winner & finalist certificates generated.");
@@ -405,13 +416,22 @@ function AdminCommandCenter() {
           </div>
         )}
         {/* Navigation Tabs */}
+        {activeTab === "teams" ? (
+          <AcademicYearSelect<"all">
+            value={registrationYear}
+            onChange={setRegistrationYear}
+            extra={{ value: "all", label: "All academic years" }}
+          />
+        ) : activeTab === "overview" || activeTab === "round1" || activeTab === "round2" ? (
+          <AcademicYearSelect value={year} onChange={setYear} />
+        ) : null}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="flex flex-wrap w-full justify-start gap-1 bg-muted/40 p-1 rounded-xl h-auto">
             <TabsTrigger value="overview" className="text-xs font-semibold">
               Overview & Live Metrics
             </TabsTrigger>
             <TabsTrigger value="teams" className="text-xs font-semibold">
-              Registrations & Attendance ({teams.length})
+              Registrations & Attendance ({registrationTeams.length})
             </TabsTrigger>
             <TabsTrigger value="round1" className="text-xs font-semibold gap-1.5">
               <span>Round 1 Selection</span>
@@ -553,7 +573,7 @@ function AdminCommandCenter() {
                   : "border-border text-muted-foreground hover:bg-muted"
                   }`}
               >
-                All Teams ({teams.length})
+                All Teams ({registrationTeams.length})
               </button>
               <button
                 onClick={() => setPaymentFilter("pending")}
@@ -562,7 +582,7 @@ function AdminCommandCenter() {
                   : "border-border text-muted-foreground hover:bg-muted"
                   }`}
               >
-                Pending Approval ({teams.filter((t) => t.paymentStatus === "pending").length})
+                Pending Approval ({registrationTeams.filter((t) => t.paymentStatus === "pending").length})
               </button>
               <button
                 onClick={() => setPaymentFilter("verified")}
@@ -571,7 +591,7 @@ function AdminCommandCenter() {
                   : "border-border text-muted-foreground hover:bg-muted"
                   }`}
               >
-                Verified / Confirmed ({teams.filter((t) => t.paymentStatus === "verified").length})
+                Verified / Confirmed ({registrationTeams.filter((t) => t.paymentStatus === "verified").length})
               </button>
               <button
                 onClick={() => setPaymentFilter("rejected")}
@@ -580,7 +600,7 @@ function AdminCommandCenter() {
                   : "border-border text-muted-foreground hover:bg-muted"
                   }`}
               >
-                Rejected ({teams.filter((t) => t.paymentStatus === "rejected").length})
+                Rejected ({registrationTeams.filter((t) => t.paymentStatus === "rejected").length})
               </button>
             </div>
 
@@ -599,7 +619,7 @@ function AdminCommandCenter() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {teams
+                    {registrationTeams
                       .filter((t) => {
                         if (paymentFilter !== "all" && t.paymentStatus !== paymentFilter) return false;
                         if (!searchTeam) return true;
@@ -1239,7 +1259,7 @@ function AdminCommandCenter() {
               <Send className="h-5 w-5" /> Confirm Round 1 Results Release
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Releasing Round 1 results will make qualification statuses public, lock Round 1 evaluations, and automatically issue Category A participation certificates to non-selected teams.
+              Releasing Round 1 results for {year} will make qualification statuses public, lock Round 1 evaluations, and automatically issue Category A participation certificates to non-selected teams.
             </DialogDescription>
           </DialogHeader>
 
@@ -1281,7 +1301,7 @@ function AdminCommandCenter() {
               <Award className="h-5 w-5" /> Confirm Final Results Release
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Releasing final results will announce the Grand Winner and Runner-Up publicly, lock Round 2 scoring, and issue official Category B credentials.
+              Releasing final results for {year} will announce the Grand Winner and Runner-Up publicly, lock Round 2 scoring, and issue official Category B credentials.
             </DialogDescription>
           </DialogHeader>
 

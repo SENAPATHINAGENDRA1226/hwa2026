@@ -1,4 +1,5 @@
-export type AcademicYear = "1st Year" | "2nd Year" | "3rd Year" | "4th Year";
+export const academicYears = ["1st Year", "2nd Year", "3rd Year", "4th Year"] as const;
+export type AcademicYear = (typeof academicYears)[number];
 
 export type PaymentStatus = "pending" | "verified" | "rejected";
 export type AttendanceStatus = "registered" | "checked_in" | "pending";
@@ -84,6 +85,7 @@ export interface FinalResult {
 
 export interface ResultPublication {
   round: "round_1" | "final";
+  academicYear?: AcademicYear;
   isPublished: boolean;
   publishedAt?: string;
   publishedBy?: string;

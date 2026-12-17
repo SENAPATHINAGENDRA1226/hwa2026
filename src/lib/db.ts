@@ -1,4 +1,6 @@
 import {
+  AcademicYear,
+  academicYears,
   Team,
   Round1Evaluation,
   Round1Selection,
@@ -68,6 +70,7 @@ function setItem<T>(key: string, value: T): void {
 
 class HwaDatabase {
   private pendingWrites = new Set<Promise<void>>();
+  private cloudWriteVersion = 0;
   private listeners = new Set<() => void>();
   private syncPromise: Promise<void> | null = null;
   private lastCloudError: string | null = null;
@@ -88,6 +91,7 @@ class HwaDatabase {
 
   private cloudWrite(fn: () => Promise<void>) {
     if (!isFirebaseConfigured()) return;
+    this.cloudWriteVersion++;
     const p = fn()
       .then(() => {
         this.lastCloudError = null;
@@ -131,6 +135,8 @@ class HwaDatabase {
 
     this.syncPromise = (async () => {
       try {
+        await this.flushCloudWrites();
+        const writeVersion = this.cloudWriteVersion;
         const [
           teams,
           r1Evals,
@@ -142,6 +148,7 @@ class HwaDatabase {
           r1Pub,
           finalPub,
           certTemplate,
+          yearPublications,
         ] = await Promise.all([
           firestoreListCollection<Team>("hwa_teams"),
           firestoreListCollection<Round1Evaluation>("hwa_r1_evals"),
@@ -153,7 +160,13 @@ class HwaDatabase {
           firestoreGetDoc<ResultPublication>("hwa_settings", "round_1_pub"),
           firestoreGetDoc<ResultPublication>("hwa_settings", "final_pub"),
           firestoreGetDoc<CertificateTemplate>("hwa_settings", "certificate_template"),
+          Promise.all(academicYears.flatMap((year) => [
+            firestoreGetDoc<ResultPublication>("hwa_settings", `round_1_pub_${year}`),
+            firestoreGetDoc<ResultPublication>("hwa_settings", `final_pub_${year}`),
+          ])),
         ]);
+
+        if (writeVersion !== this.cloudWriteVersion) return;
 
         teams.sort((a, b) => a.teamId.localeCompare(b.teamId));
         auditLogs.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
@@ -171,6 +184,7 @@ class HwaDatabase {
         const pubs: ResultPublication[] = [
           r1Pub ?? { round: "round_1", isPublished: false },
           finalPub ?? { round: "final", isPublished: false },
+          ...yearPublications.filter((pub): pub is ResultPublication => pub !== null),
         ];
         setItem("result_publications", pubs);
 
@@ -218,8 +232,9 @@ class HwaDatabase {
   }
 
   // TEAMS
-  getTeams(): Team[] {
-    return getItem<Team[]>("teams", []);
+  getTeams(year?: AcademicYear): Team[] {
+    const teams = getItem<Team[]>("teams", []);
+    return year ? teams.filter((team) => team.academicYear === year) : teams;
   }
 
   getTeam(teamId: string): Team | undefined {
@@ -353,7 +368,7 @@ class HwaDatabase {
   }
 
   saveRound1Evaluation(evaluation: Omit<Round1Evaluation, "id" | "totalScore" | "submittedAt">): Round1Evaluation {
-    const pub = this.getRound1PublicationStatus();
+    const pub = this.getRound1PublicationStatus(this.getTeam(evaluation.teamId)?.academicYear);
     if (pub.isPublished) {
       throw new Error("Round 1 results are finalized. Further evaluations are locked.");
     }
@@ -407,7 +422,7 @@ class HwaDatabase {
     adminName = "Super Admin",
     notes?: string,
   ) {
-    const pub = this.getRound1PublicationStatus();
+    const pub = this.getRound1PublicationStatus(this.getTeam(teamId)?.academicYear);
     if (pub.isPublished) {
       throw new Error("Round 1 results have already been released and locked.");
     }
@@ -442,8 +457,7 @@ class HwaDatabase {
     status: "selected" | "not_selected",
     adminName = "Super Admin",
   ) {
-    const pub = this.getRound1PublicationStatus();
-    if (pub.isPublished) {
+    if (teamIds.some((id) => this.getRound1PublicationStatus(this.getTeam(id)?.academicYear).isPublished)) {
       throw new Error("Round 1 results have already been released and locked.");
     }
 
@@ -471,21 +485,40 @@ class HwaDatabase {
     this.addAuditLog("ROUND_1_BATCH_SELECTION", adminName, { count: teamIds.length, status });
   }
 
-  // ROUND 1 PUBLICATION & CERTIFICATES (Category A)
-  getRound1PublicationStatus(): ResultPublication {
-    const publications = getItem<ResultPublication[]>("result_publications", []);
-    return (
-      publications.find((p) => p.round === "round_1") ?? {
-        round: "round_1",
-        isPublished: false,
-      }
-    );
+  getResultPublications(): ResultPublication[] {
+    return getItem<ResultPublication[]>("result_publications", []).filter((pub) => pub.isPublished);
   }
 
-  publishRound1Results(adminName = "Super Admin") {
-    const teams = this.getTeams();
-    const selections = this.getRound1Selections();
-    const evaluations = this.getRound1Evaluations();
+  private getPublication(round: ResultPublication["round"], year?: AcademicYear): ResultPublication {
+    const publications = getItem<ResultPublication[]>("result_publications", []);
+    return publications.find((p) => p.round === round && p.academicYear === year && p.isPublished)
+      ?? publications.find((p) => p.round === round && !p.academicYear && p.isPublished)
+      ?? { round, isPublished: false };
+  }
+
+  private savePublication(record: ResultPublication) {
+    const publications = getItem<ResultPublication[]>("result_publications", []);
+    const remaining = publications.filter((p) =>
+      p.round !== record.round || p.academicYear !== record.academicYear,
+    );
+    setItem("result_publications", [...remaining, record]);
+    const key = `${record.round}_pub${record.academicYear ? `_${record.academicYear}` : ""}`;
+    this.cloudWrite(() => firestoreSetDoc("hwa_settings", key, record));
+  }
+
+  // ROUND 1 PUBLICATION & CERTIFICATES (Category A)
+  getRound1PublicationStatus(year?: AcademicYear): ResultPublication {
+    return this.getPublication("round_1", year);
+  }
+
+  publishRound1Results(adminName = "Super Admin", year?: AcademicYear) {
+    if (this.getRound1PublicationStatus(year).isPublished) {
+      throw new Error("Round 1 results have already been released.");
+    }
+    const teams = this.getTeams(year);
+    const ids = new Set(teams.map((team) => team.teamId));
+    const selections = this.getRound1Selections().filter((record) => ids.has(record.teamId));
+    const evaluations = this.getRound1Evaluations().filter((record) => ids.has(record.teamId));
 
     const selectedCount = selections.filter((s) => s.status === "selected").length;
     const notSelectedCount = selections.filter((s) => s.status === "not_selected").length;
@@ -494,11 +527,9 @@ class HwaDatabase {
       throw new Error("Cannot release Round 1 results: No teams have been selected for Round 2.");
     }
 
-    const publications = getItem<ResultPublication[]>("result_publications", []);
-    const pubIndex = publications.findIndex((p) => p.round === "round_1");
-
     const record: ResultPublication = {
       round: "round_1",
+      ...(year ? { academicYear: year } : {}),
       isPublished: true,
       publishedAt: new Date().toISOString(),
       publishedBy: adminName,
@@ -510,16 +541,10 @@ class HwaDatabase {
       },
     };
 
-    if (pubIndex !== -1) {
-      publications[pubIndex] = record;
-    } else {
-      publications.push(record);
-    }
-    setItem("result_publications", publications);
-    this.cloudWrite(() => firestoreSetDoc("hwa_settings", "round_1_pub", record));
+    this.savePublication(record);
 
     // AUTO-GENERATE CATEGORY A CERTIFICATES FOR NON-SELECTED TEAMS
-    this.issueCategoryACertificates(adminName);
+    this.issueCategoryACertificates(adminName, teams);
 
     this.addAuditLog("ROUND_1_RESULTS_RELEASED", adminName, record.stats ?? {});
     return record;
@@ -535,7 +560,7 @@ class HwaDatabase {
   }
 
   saveRound2Evaluation(evaluation: Omit<Round2Evaluation, "id" | "totalScore" | "submittedAt">): Round2Evaluation {
-    const pub = this.getFinalPublicationStatus();
+    const pub = this.getFinalPublicationStatus(this.getTeam(evaluation.teamId)?.academicYear);
     if (pub.isPublished) {
       throw new Error("Final results have been published. Round 2 evaluations are locked.");
     }
@@ -585,14 +610,8 @@ class HwaDatabase {
     return getItem<FinalResult[]>("final_results", []);
   }
 
-  getFinalPublicationStatus(): ResultPublication {
-    const publications = getItem<ResultPublication[]>("result_publications", []);
-    return (
-      publications.find((p) => p.round === "final") ?? {
-        round: "final",
-        isPublished: false,
-      }
-    );
+  getFinalPublicationStatus(year?: AcademicYear): ResultPublication {
+    return this.getPublication("final", year);
   }
 
   setFinalRankings(
@@ -600,7 +619,11 @@ class HwaDatabase {
     runnerUpTeamId: string,
     thirdPlaceTeamId?: string,
     adminName = "Super Admin",
+    year?: AcademicYear,
   ) {
+    if (this.getFinalPublicationStatus(year).isPublished) {
+      throw new Error("Final results have already been released.");
+    }
     if (winnerTeamId === runnerUpTeamId) {
       throw new Error("Duplicate position error: Winner and Runner-Up cannot be the same team.");
     }
@@ -609,9 +632,12 @@ class HwaDatabase {
     }
 
     const r1Selections = this.getRound1Selections();
-    const r2Teams = r1Selections.filter((s) => s.status === "selected").map((s) => s.teamId);
+    const ids = new Set(this.getTeams(year).map((team) => team.teamId));
+    const r2Teams = r1Selections
+      .filter((s) => s.status === "selected" && (!year || ids.has(s.teamId)))
+      .map((s) => s.teamId);
 
-    if (!r2Teams.includes(winnerTeamId) || !r2Teams.includes(runnerUpTeamId)) {
+    if ([winnerTeamId, runnerUpTeamId, thirdPlaceTeamId].some((id) => id && !r2Teams.includes(id))) {
       throw new Error("Selected winners must be teams that qualified for Round 2.");
     }
 
@@ -632,9 +658,17 @@ class HwaDatabase {
       });
     }
 
-    setItem("final_results", finalResults);
+    const previous = this.getFinalResults();
+    const otherResults = year ? previous.filter((record) => !ids.has(record.teamId)) : [];
+    const removed = previous.filter((record) =>
+      (!year || ids.has(record.teamId)) && !r2Teams.includes(record.teamId),
+    );
+    setItem("final_results", [...otherResults, ...finalResults]);
     this.cloudWrite(async () => {
-      await Promise.all(finalResults.map((r) => firestoreSetDoc("hwa_final_results", r.teamId, r)));
+      await Promise.all([
+        ...finalResults.map((r) => firestoreSetDoc("hwa_final_results", r.teamId, r)),
+        ...removed.map((r) => firestoreDeleteDoc("hwa_final_results", r.teamId)),
+      ]);
     });
     this.addAuditLog("FINAL_RANKINGS_UPDATED", adminName, {
       winnerTeamId,
@@ -643,8 +677,13 @@ class HwaDatabase {
     });
   }
 
-  publishFinalResults(adminName = "Super Admin") {
-    const finalResults = this.getFinalResults();
+  publishFinalResults(adminName = "Super Admin", year?: AcademicYear) {
+    if (this.getFinalPublicationStatus(year).isPublished) {
+      throw new Error("Final results have already been released.");
+    }
+    const teams = this.getTeams(year);
+    const ids = new Set(teams.map((team) => team.teamId));
+    const finalResults = this.getFinalResults().filter((record) => ids.has(record.teamId));
     const winner = finalResults.find((r) => r.position === "first_place");
     const runnerUp = finalResults.find((r) => r.position === "second_place");
 
@@ -652,32 +691,24 @@ class HwaDatabase {
       throw new Error("Cannot release final results: 1st Place (Winner) and 2nd Place (Runner-Up) must be selected.");
     }
 
-    const publications = getItem<ResultPublication[]>("result_publications", []);
-    const pubIndex = publications.findIndex((p) => p.round === "final");
-
     const record: ResultPublication = {
       round: "final",
+      ...(year ? { academicYear: year } : {}),
       isPublished: true,
       publishedAt: new Date().toISOString(),
       publishedBy: adminName,
       stats: {
-        totalTeams: this.getTeams().length,
-        evaluatedTeams: this.getRound2Evaluations().length,
+        totalTeams: teams.length,
+        evaluatedTeams: this.getRound2Evaluations().filter((record) => ids.has(record.teamId)).length,
         winnerTeamId: winner.teamId,
         runnerUpTeamId: runnerUp.teamId,
       },
     };
 
-    if (pubIndex !== -1) {
-      publications[pubIndex] = record;
-    } else {
-      publications.push(record);
-    }
-    setItem("result_publications", publications);
-    this.cloudWrite(() => firestoreSetDoc("hwa_settings", "final_pub", record));
+    this.savePublication(record);
 
     // AUTO-GENERATE CATEGORY B CERTIFICATES FOR ROUND 2 TEAMS
-    this.issueCategoryBCertificates(adminName);
+    this.issueCategoryBCertificates(adminName, teams);
 
     this.addAuditLog("FINAL_RESULTS_RELEASED", adminName, record.stats ?? {});
     return record;
@@ -713,8 +744,8 @@ class HwaDatabase {
     const team = this.getTeam(teamId);
     if (!team) return [];
 
-    const r1Pub = this.getRound1PublicationStatus();
-    const finalPub = this.getFinalPublicationStatus();
+    const r1Pub = this.getRound1PublicationStatus(team.academicYear);
+    const finalPub = this.getFinalPublicationStatus(team.academicYear);
     const r1Selection = this.getRound1SelectionForTeam(teamId);
     const finalResults = this.getFinalResults();
     const teamFinal = finalResults.find((r) => r.teamId === teamId);
@@ -748,6 +779,8 @@ class HwaDatabase {
         category = "round_1_participation";
         templateType = "participation_round_1";
       }
+    } else {
+      return this.getCertificatesForTeam(teamId);
     }
 
     const createdCerts: CertificateRecord[] = [];
@@ -814,9 +847,9 @@ class HwaDatabase {
     this.addAuditLog("CERTIFICATE_TEMPLATE_CLEARED", "Super Admin", {});
   }
 
-  private issueCategoryACertificates(adminName: string) {
+  private issueCategoryACertificates(adminName: string, scopedTeams: Team[]) {
     const selections = this.getRound1Selections();
-    const teams = this.getTeams().filter((t) => {
+    const teams = scopedTeams.filter((t) => {
       const sel = selections.find((s) => s.teamId === t.teamId);
       return sel?.status !== "selected";
     });
@@ -858,9 +891,9 @@ class HwaDatabase {
     this.addAuditLog("CATEGORY_A_CERTIFICATES_ISSUED", adminName, { generatedCount: count });
   }
 
-  private issueCategoryBCertificates(adminName: string) {
+  private issueCategoryBCertificates(adminName: string, scopedTeams: Team[]) {
     const finalResults = this.getFinalResults();
-    const teams = this.getTeams();
+    const teams = scopedTeams;
     const certs = this.getCertificateRecords();
     const createdCerts: CertificateRecord[] = [];
 

@@ -202,4 +202,53 @@ describe("HWA 2026 — Two-Round Hackathon Management System", () => {
     const verified = db.getCertificateById(certId);
     expect(verified?.recipientName).toBe(teams[0]!.members[0]!.name);
   });
+  it("publishes and locks evaluations, rankings, and certificates independently by academic year", () => {
+    const [thirdWinner, thirdRunner, thirdOther] = db.getTeams("3rd Year");
+    const firstYear = ["First A", "First B", "First C"].map((teamName) => db.registerTeam({
+      teamName,
+      academicYear: "1st Year",
+      theme: "Generative AI",
+      paymentStatus: "verified",
+      attendanceStatus: "checked_in",
+      members: [{ name: teamName, email: "", role: "Leader" }],
+    }));
+    const [firstWinner, firstRunner, firstOther] = firstYear;
+    const score = {
+      judgeId: "J1",
+      judgeName: "Judge",
+      criteria: {
+        innovation: 20,
+        problemUnderstanding: 16,
+        technicalFeasibility: 16,
+        practicalImplementation: 16,
+        presentation: 12,
+      },
+      feedback: "",
+      isSubmitted: true,
+    };
+
+    expect(db.getTeams("1st Year")).toEqual(firstYear);
+    db.batchSetRound1Selection([thirdWinner!.teamId, thirdRunner!.teamId], "selected");
+    expect(db.publishRound1Results("Admin", "3rd Year").stats?.totalTeams).toBe(4);
+    expect(() => db.saveRound1Evaluation({ ...score, teamId: thirdWinner!.teamId })).toThrow(/locked/);
+    expect(db.saveRound1Evaluation({ ...score, teamId: firstWinner!.teamId }).totalScore).toBe(80);
+    expect(db.getCertificatesForTeam(thirdOther!.teamId)).toHaveLength(2);
+    expect(db.ensureTeamCertificates(firstOther!.teamId)).toEqual([]);
+
+    db.batchSetRound1Selection([firstWinner!.teamId, firstRunner!.teamId], "selected");
+    db.publishRound1Results("Admin", "1st Year");
+    expect(() => db.setFinalRankings(thirdWinner!.teamId, firstRunner!.teamId, undefined, "Admin", "3rd Year")).toThrow(/qualified/);
+    db.setFinalRankings(thirdWinner!.teamId, thirdRunner!.teamId, undefined, "Admin", "3rd Year");
+    db.setFinalRankings(firstWinner!.teamId, firstRunner!.teamId, undefined, "Admin", "1st Year");
+
+    expect(db.publishFinalResults("Admin", "3rd Year").stats?.winnerTeamId).toBe(thirdWinner!.teamId);
+    expect(db.getFinalPublicationStatus("1st Year").isPublished).toBe(false);
+    expect(() => db.saveRound2Evaluation({ ...score, teamId: thirdWinner!.teamId })).toThrow(/locked/);
+    expect(db.saveRound2Evaluation({ ...score, teamId: firstWinner!.teamId }).totalScore).toBe(80);
+    expect(db.ensureTeamCertificates(firstWinner!.teamId)).toEqual([]);
+    expect(db.publishFinalResults("Admin", "1st Year").stats?.winnerTeamId).toBe(firstWinner!.teamId);
+    expect(db.getCertificatesForTeam(firstWinner!.teamId)[0]?.category).toBe("winner");
+    expect(db.getFinalResults().filter((result) => result.position === "first_place")).toHaveLength(2);
+  });
+
 });

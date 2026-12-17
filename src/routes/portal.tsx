@@ -110,11 +110,11 @@ function StudentPortal() {
   // Status checks for active team
   const r1Eval = selectedTeam ? db.getRound1EvaluationForTeam(selectedTeam.teamId) : undefined;
   const r1Selection = selectedTeam ? db.getRound1SelectionForTeam(selectedTeam.teamId) : undefined;
-  const r1Pub = db.getRound1PublicationStatus();
+  const r1Pub = db.getRound1PublicationStatus(selectedTeam?.academicYear);
 
   const r2Eval = selectedTeam ? db.getRound2EvaluationForTeam(selectedTeam.teamId) : undefined;
   const finalResults = db.getFinalResults();
-  const finalPub = db.getFinalPublicationStatus();
+  const finalPub = db.getFinalPublicationStatus(selectedTeam?.academicYear);
   const teamFinalResult = selectedTeam
     ? finalResults.find((r) => r.teamId === selectedTeam.teamId)
     : undefined;

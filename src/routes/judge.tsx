@@ -1,3 +1,5 @@
+import { AcademicYearSelect } from "@/components/academic-year-select";
+import type { AcademicYear } from "@/lib/types";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -57,7 +59,8 @@ function JudgePortalPage() {
   const [activeTab, setActiveTab] = useState<"round1" | "round2" | "attendance">("round1");
 
   // Round 1 State
-  const [r1Teams, setR1Teams] = useState<Team[]>([]);
+  const [year, setYear] = useState<AcademicYear>("1st Year");
+  const [allR1Teams, setR1Teams] = useState<Team[]>([]);
   const [r1SelectedTeamId, setR1SelectedTeamId] = useState<string>("");
   const [r1Innovation, setR1Innovation] = useState<number>(20);
   const [r1Problem, setR1Problem] = useState<number>(16);
@@ -65,10 +68,10 @@ function JudgePortalPage() {
   const [r1Implementation, setR1Implementation] = useState<number>(16);
   const [r1Presentation, setR1Presentation] = useState<number>(12);
   const [r1Feedback, setR1Feedback] = useState<string>("");
-  const [r1Evaluations, setR1Evaluations] = useState<Round1Evaluation[]>([]);
+  const [allR1Evaluations, setR1Evaluations] = useState<Round1Evaluation[]>([]);
 
   // Round 2 State
-  const [r2EligibleTeams, setR2EligibleTeams] = useState<Team[]>([]);
+  const [allR2EligibleTeams, setR2EligibleTeams] = useState<Team[]>([]);
   const [r2SelectedTeamId, setR2SelectedTeamId] = useState<string>("");
   const [r2Innovation, setR2Innovation] = useState<number>(20);
   const [r2Problem, setR2Problem] = useState<number>(16);
@@ -76,10 +79,18 @@ function JudgePortalPage() {
   const [r2Implementation, setR2Implementation] = useState<number>(16);
   const [r2Presentation, setR2Presentation] = useState<number>(12);
   const [r2Feedback, setR2Feedback] = useState<string>("");
-  const [r2Evaluations, setR2Evaluations] = useState<Round2Evaluation[]>([]);
+  const [allR2Evaluations, setR2Evaluations] = useState<Round2Evaluation[]>([]);
 
-  const r1Pub = db.getRound1PublicationStatus();
-  const finalPub = db.getFinalPublicationStatus();
+  const r1Pub = db.getRound1PublicationStatus(year);
+  const finalPub = db.getFinalPublicationStatus(year);
+  const r1Teams = allR1Teams.filter((team) => team.academicYear === year);
+  const r2EligibleTeams = allR2EligibleTeams.filter((team) => team.academicYear === year);
+  const r1Evaluations = allR1Evaluations.filter((record) =>
+    r1Teams.some((team) => team.teamId === record.teamId),
+  );
+  const r2Evaluations = allR2Evaluations.filter((record) =>
+    r2EligibleTeams.some((team) => team.teamId === record.teamId),
+  );
 
   // Attendance Scanner State
   const [isScanning, setIsScanning] = useState(false);
@@ -120,15 +131,6 @@ function JudgePortalPage() {
 
     const evals2 = db.getRound2Evaluations();
     setR2Evaluations(evals2);
-
-    if (!r1SelectedTeamId && teams.length > 0) {
-      setR1SelectedTeamId(teams[0]?.teamId || "");
-      loadR1TeamEval(teams[0]?.teamId || "");
-    }
-    if (!r2SelectedTeamId && eligibleR2.length > 0) {
-      setR2SelectedTeamId(eligibleR2[0]?.teamId || "");
-      loadR2TeamEval(eligibleR2[0]?.teamId || "");
-    }
   };
 
   useEffect(() => {
@@ -220,9 +222,24 @@ function JudgePortalPage() {
     }
   };
 
+  useEffect(() => {
+    const r1TeamId = r1Teams.some((team) => team.teamId === r1SelectedTeamId)
+      ? r1SelectedTeamId : (r1Teams[0]?.teamId ?? "");
+    if (r1TeamId !== r1SelectedTeamId) {
+      setR1SelectedTeamId(r1TeamId);
+      loadR1TeamEval(r1TeamId);
+    }
+    const r2TeamId = r2EligibleTeams.some((team) => team.teamId === r2SelectedTeamId)
+      ? r2SelectedTeamId : (r2EligibleTeams[0]?.teamId ?? "");
+    if (r2TeamId !== r2SelectedTeamId) {
+      setR2SelectedTeamId(r2TeamId);
+      loadR2TeamEval(r2TeamId);
+    }
+  });
+
   const handleR1Submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!r1SelectedTeamId) {
+    if (!r1Teams.some((team) => team.teamId === r1SelectedTeamId)) {
       toast.error("Please select a team to evaluate.");
       return;
     }
@@ -250,7 +267,7 @@ function JudgePortalPage() {
 
   const handleR2Submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!r2SelectedTeamId) {
+    if (!r2EligibleTeams.some((team) => team.teamId === r2SelectedTeamId)) {
       toast.error("Please select an eligible Round 2 team.");
       return;
     }
@@ -464,7 +481,7 @@ function JudgePortalPage() {
       : "0";
 
   // Attendance computed values (must be before return)
-  const filteredAttendanceTeams = r1Teams.filter((t) => {
+  const filteredAttendanceTeams = allR1Teams.filter((t) => {
     if (attendanceFilter === "present" && t.attendanceStatus !== "checked_in") return false;
     if (attendanceFilter === "pending" && t.attendanceStatus === "checked_in") return false;
     if (!attendanceSearch.trim()) return true;
@@ -594,6 +611,7 @@ function JudgePortalPage() {
           </div>
         </div>
 
+        {activeTab !== "attendance" && <AcademicYearSelect value={year} onChange={setYear} />}
         <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as "round1" | "round2" | "attendance")}>
           <TabsList className="grid w-full sm:w-135 grid-cols-3 mb-6">
             <TabsTrigger value="round1" className="font-display font-semibold text-xs gap-1.5">
@@ -612,7 +630,7 @@ function JudgePortalPage() {
               <QrCode className="h-3.5 w-3.5 text-cyan" />
               <span>QR Scanner</span>
               <Badge variant="secondary" className="text-[10px] h-4 px-1">
-                {r1Teams.filter((t) => t.attendanceStatus === "checked_in").length}/{r1Teams.length}
+                {allR1Teams.filter((t) => t.attendanceStatus === "checked_in").length}/{allR1Teams.length}
               </Badge>
             </TabsTrigger>
           </TabsList>
@@ -1112,18 +1130,18 @@ function JudgePortalPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div className="bg-card border border-border rounded-xl p-4">
                 <span className="text-xs text-muted-foreground font-mono">Total Teams</span>
-                <div className="text-2xl font-black font-display text-foreground mt-1">{r1Teams.length}</div>
+                <div className="text-2xl font-black font-display text-foreground mt-1">{allR1Teams.length}</div>
                 <span className="text-[11px] text-muted-foreground">Registered squads</span>
               </div>
               <div className="bg-cardrrrr
                border border-emerald-500/30 rounded-xl p-4">
                 <span className="text-xs text-emerald-400 font-mono">Checked In (Present)</span>
                 <div className="text-2xl font-black font-display text-emerald-400 mt-1">
-                  {r1Teams.filter((t) => t.attendanceStatus === "checked_in").length}
+                  {allR1Teams.filter((t) => t.attendanceStatus === "checked_in").length}
                 </div>
                 <span className="text-[11px] text-emerald-400/80">
-                  {r1Teams.length > 0
-                    ? Math.round((r1Teams.filter((t) => t.attendanceStatus === "checked_in").length / r1Teams.length) * 100)
+                  {allR1Teams.length > 0
+                    ? Math.round((allR1Teams.filter((t) => t.attendanceStatus === "checked_in").length / allR1Teams.length) * 100)
                     : 0}
                   % Turnout
                 </span>
@@ -1131,7 +1149,7 @@ function JudgePortalPage() {
               <div className="border border-amber-500/30 bg-amber-500/5 rounded-xl p-4">
                 <span className="text-xs text-amber-300 font-mono">Pending Check-in</span>
                 <div className="text-2xl font-black font-display text-amber-300 mt-1">
-                  {r1Teams.filter((t) => t.attendanceStatus !== "checked_in").length}
+                  {allR1Teams.filter((t) => t.attendanceStatus !== "checked_in").length}
                 </div>
                 <span className="text-[11px] text-amber-300/80">Awaiting desk arrival</span>
               </div>
@@ -1348,7 +1366,7 @@ function JudgePortalPage() {
                           : "text-muted-foreground hover:text-foreground"
                           }`}
                       >
-                        All ({r1Teams.length})
+                        All ({allR1Teams.length})
                       </button>
                       <button
                         onClick={() => setAttendanceFilter("present")}
@@ -1357,7 +1375,7 @@ function JudgePortalPage() {
                           : "text-muted-foreground hover:text-foreground"
                           }`}
                       >
-                        Present ({r1Teams.filter((t) => t.attendanceStatus === "checked_in").length})
+                        Present ({allR1Teams.filter((t) => t.attendanceStatus === "checked_in").length})
                       </button>
                       <button
                         onClick={() => setAttendanceFilter("pending")}
@@ -1366,7 +1384,7 @@ function JudgePortalPage() {
                           : "text-muted-foreground hover:text-foreground"
                           }`}
                       >
-                        Pending ({r1Teams.filter((t) => t.attendanceStatus !== "checked_in").length})
+                        Pending ({allR1Teams.filter((t) => t.attendanceStatus !== "checked_in").length})
                       </button>
                     </div>
                   </div>

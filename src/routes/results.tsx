@@ -1,3 +1,5 @@
+import { AcademicYearSelect } from "@/components/academic-year-select";
+import type { AcademicYear } from "@/lib/types";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { Award, Trophy, Sparkles, CheckCircle2, Clock, ArrowLeft, Shield } from "lucide-react";
@@ -11,15 +13,24 @@ export const Route = createFileRoute("/results")({
 });
 
 function PublicResultsPage() {
-  const [r1Pub, setR1Pub] = useState<ResultPublication>({ round: "round_1", isPublished: false });
-  const [finalPub, setFinalPub] = useState<ResultPublication>({ round: "final", isPublished: false });
-  const [teams, setTeams] = useState<Team[]>([]);
-  const [finalResults, setFinalResults] = useState<FinalResult[]>([]);
+  const [selectedYear, setSelectedYear] = useState<AcademicYear | "overall" | null>(null);
+  const [allTeams, setTeams] = useState<Team[]>([]);
+  const [allFinalResults, setFinalResults] = useState<FinalResult[]>([]);
+  const [publications, setPublications] = useState<ResultPublication[]>([]);
+  const hasOverallResults = publications.some((pub) => !pub.academicYear && pub.isPublished);
+  const year = selectedYear ?? (hasOverallResults ? "overall" : "1st Year");
+  const scopedYear = year === "overall" ? undefined : year;
+  const r1Pub = publications.find((pub) => pub.round === "round_1" && pub.academicYear === scopedYear)
+    ?? publications.find((pub) => pub.round === "round_1" && !pub.academicYear);
+  const finalPub = publications.find((pub) => pub.round === "final" && pub.academicYear === scopedYear);
+  const teams = scopedYear ? allTeams.filter((team) => team.academicYear === scopedYear) : allTeams;
+  const finalResults = allFinalResults.filter((record) =>
+    teams.some((team) => team.teamId === record.teamId),
+  );
 
   useEffect(() => {
     const load = () => {
-      setR1Pub(db.getRound1PublicationStatus());
-      setFinalPub(db.getFinalPublicationStatus());
+      setPublications(db.getResultPublications());
       setTeams(db.getTeams());
       setFinalResults(db.getFinalResults());
     };
@@ -72,8 +83,14 @@ function PublicResultsPage() {
           </p>
         </div>
 
+        <AcademicYearSelect<"overall">
+          value={year}
+          onChange={setSelectedYear}
+          extra={hasOverallResults ? { value: "overall", label: "Overall results" } : undefined}
+        />
+
         {/* SECTION 1: FINAL PODIUM (If Released) */}
-        {finalPub.isPublished && winnerTeam && runnerUpTeam ? (
+        {finalPub?.isPublished && winnerTeam && runnerUpTeam ? (
           <div className="space-y-8 animate-fade-in">
             <div className="text-center">
               <span className="font-mono text-xs uppercase tracking-widest text-amber-400">GRAND FINALS</span>
@@ -190,6 +207,10 @@ function PublicResultsPage() {
               )}
             </div>
           </div>
+        ) : scopedYear && publications.some((pub) => pub.round === "final" && !pub.academicYear && pub.isPublished) ? (
+          <p className="text-center text-sm text-muted-foreground">
+            The published podium is available under Overall results.
+          </p>
         ) : (
           <div className="p-10 rounded-3xl border border-dashed border-border bg-card/30 text-center space-y-2">
             <Clock className="h-8 w-8 mx-auto text-amber-400 opacity-60" />
@@ -207,14 +228,14 @@ function PublicResultsPage() {
               <span className="font-mono text-xs uppercase tracking-widest text-cyan">STAGE RESULTS</span>
               <h3 className="font-display text-2xl font-bold">Round 1 Advancing Teams</h3>
             </div>
-            {r1Pub.isPublished && (
+            {r1Pub?.isPublished && (
               <Badge className="bg-cyan/15 border-cyan text-cyan text-xs font-mono self-start sm:self-auto">
                 {r1SelectedTeams.length} TEAMS ADVANCED TO ROUND 2
               </Badge>
             )}
           </div>
 
-          {!r1Pub.isPublished ? (
+          {!r1Pub?.isPublished ? (
             <div className="p-8 border border-dashed border-border rounded-2xl text-center text-muted-foreground text-xs">
               Round 1 results will appear here once officially released by the Super Admin.
             </div>
