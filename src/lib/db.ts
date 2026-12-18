@@ -36,19 +36,22 @@ function isBrowser(): boolean {
 
 function getItem<T>(key: string, defaultValue: T): T {
   const fullKey = STORAGE_KEY_PREFIX + key;
-  if (isBrowser()) {
-    try {
-      const raw = localStorage.getItem(fullKey);
-      if (raw !== null) return JSON.parse(raw) as T;
-    } catch {
-      // fall through to memory store
-    }
-  }
   if (inMemoryStore[fullKey] !== undefined) {
     try {
       return JSON.parse(inMemoryStore[fullKey]!) as T;
     } catch {
       return defaultValue;
+    }
+  }
+  if (isBrowser()) {
+    try {
+      const raw = localStorage.getItem(fullKey);
+      if (raw !== null) {
+        inMemoryStore[fullKey] = raw;
+        return JSON.parse(raw) as T;
+      }
+    } catch {
+      // fall through to defaultValue
     }
   }
   return defaultValue;
@@ -63,6 +66,19 @@ function setItem<T>(key: string, value: T): void {
     try {
       localStorage.setItem(fullKey, serialized);
     } catch (err) {
+      if (key === "teams" && Array.isArray(value)) {
+        try {
+          const compact = value.map((t) =>
+            t && typeof t === "object" && "paymentProofUrl" in t && typeof t.paymentProofUrl === "string" && t.paymentProofUrl.length > 1000
+              ? { ...t, paymentProofUrl: "/receipt-placeholder.png" }
+              : t,
+          );
+          localStorage.setItem(fullKey, JSON.stringify(compact));
+          return;
+        } catch {
+          // ignore fallback failure
+        }
+      }
       console.warn("localStorage write failed, using in-memory store:", err);
     }
   }
