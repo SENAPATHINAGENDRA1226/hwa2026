@@ -379,10 +379,10 @@ function RegisterPage() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">College Email</Label>
+                      <Label className="text-xs">Email</Label>
                       <Input
                         type="email"
-                        placeholder="name@aiet.edu.in"
+                        placeholder="name@gmail.com"
                         value={m.email}
                         onChange={(e) => handleMemberChange(idx, "email", e.target.value)}
                         required={idx === 0}
